@@ -102,8 +102,10 @@ public final class SearchServer: Sendable {
     ///
     /// - Parameter network: Lets other devices in the network search too (binds to 0.0.0.0 instead of 127.0.0.1).
     ///   There is no password and no encryption, so only use it in a network you trust.
-    public static func start(port: UInt16 = 8888, network: Bool = false) async throws -> SearchServer {
-        let routes = Routes()
+    /// - Parameter activity: Is called when a search starts, when an engine has answered and when the search is finished.
+    ///   Nothing about searches is kept without it. Tell people if you show or store what they search for.
+    public static func start(port: UInt16 = 8888, network: Bool = false, activity: (@Sendable (SearchActivity) -> Void)? = nil) async throws -> SearchServer {
+        let routes = Routes(activity: activity)
         // after a restart the system needs a moment to free the port
         for attempt in 1... {
             do {

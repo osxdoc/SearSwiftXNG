@@ -30,6 +30,17 @@ struct SearSwiftXNGApp: App {
                 Divider()
             }
         }
+        Window("Activity", id: "activity") {
+            ActivityView(log: service.log, ownUserAgent: service.userAgent).frame(minWidth: 460, minHeight: 260)
+        }
+        .defaultSize(width: 760, height: 520)
+        .keyboardShortcut("a", modifiers: [.command, .option])
+        MenuBarExtra {
+            ActivityMenu(log: service.log)
+        } label: {
+            Image(systemName: service.log.running == 0 ? "magnifyingglass" : "magnifyingglass.circle.fill")
+                .accessibilityLabel(service.log.running == 0 ? "SearSwiftXNG" : "SearSwiftXNG, searching")
+        }
     }
 }
 
@@ -54,6 +65,9 @@ final class Service: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
 
     private(set) var url: URL?
     private(set) var error: String?
+    /// Of the web view
+    private(set) var userAgent: String?
+    let log = ActivityLog()
     @ObservationIgnored private var server: SearchServer?
     @ObservationIgnored private(set) lazy var web: WKWebView = {
         // Scripts of the page can not reach the handler, it exists only in this world
@@ -85,7 +99,8 @@ final class Service: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
         url = nil
         error = nil
         do {
-            let new = try await SearchServer.start(port: UInt16(clamping: port), network: network)
+            let new = try await SearchServer.start(port: UInt16(clamping: port), network: network, activity: log.report)
+            if userAgent == nil { userAgent = try? await web.evaluateJavaScript("navigator.userAgent") as? String }
             server = new
             url = new.url
             showStartPage()

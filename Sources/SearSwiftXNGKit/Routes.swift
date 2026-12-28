@@ -3,6 +3,8 @@ import Network
 
 /// Answers all requests, the counterpart of searx/webapp.py.
 struct Routes: Sendable {
+    var activity: (@Sendable (SearchActivity) -> Void)?
+
     /// Without this check any website could read our answers through DNS rebinding: its own domain would point to us.
     /// IP addresses and names that can not be registered on the internet are safe.
     static func isLocal(host: String) -> Bool {
@@ -98,7 +100,15 @@ struct Routes: Sendable {
             query = try SearchQuery(form: context.form, preferences: context.preferences, clientLocale: Self.clientLocale(request.headers["accept-language"]))
         } catch { return failure(format, error.message, context) }
 
-        let container = await Search.run(query, plugins: context.preferences.enabledPlugins, client: PluginContext(address: request.client, userAgent: request.headers["user-agent"] ?? ""))
+        let client = PluginContext(address: request.client, userAgent: request.headers["user-agent"] ?? "")
+        var search = SearchActivity(client: client.address, userAgent: client.userAgent, format: format, query: query.query, categories: query.categories, page: query.pageno)
+        activity?(search)
+        let container = await Search.run(query, plugins: context.preferences.enabledPlugins, client: client) { step in
+            search.add(step)
+            activity?(search)
+        }
+        search.finish()
+        activity?(search)
         if let target = container.redirect { return .redirect(target) }
 
         switch format {

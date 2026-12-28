@@ -66,27 +66,30 @@ actor EngineStatus {
 
 /// Asks all selected engines at the same time and collects what arrives before the timeout (port of searx/search).
 enum Search {
-    enum Outcome: Sendable { case success(EngineOutput, Double), failure(EngineError), suspended(String) }
+    enum Outcome: Sendable { case success(EngineOutput, Double, cached: Bool), failure(EngineError), suspended(String) }
+    /// Tells what a search is doing.
+    enum Step: Sendable { case asking([String]), answered(String, Outcome) }
 
-    static func run(_ query: SearchQuery, plugins: Set<String>, client: PluginContext) async -> ResultContainer {
+    static func run(_ query: SearchQuery, plugins: Set<String>, client: PluginContext, report: (Step) -> Void = { _ in }) async -> ResultContainer {
         var container = ResultContainer()
         if let bang = query.externalBang, let url = ExternalBangs.url(bang, query: query.query) {
             container.redirect = url
             return container
         }
         let answers = Answerers.ask(query.query)
-        if answers.isEmpty { await askEngines(query, plugins: plugins, into: &container) } else { container.add(answers: answers) }
+        if answers.isEmpty { await askEngines(query, plugins: plugins, report: report, into: &container) } else { container.add(answers: answers) }
         container.add(answers: await Plugins.answers(query, enabled: plugins, context: client))
         return container
     }
 
-    private static func askEngines(_ query: SearchQuery, plugins: Set<String>, into container: inout ResultContainer) async {
+    private static func askEngines(_ query: SearchQuery, plugins: Set<String>, report: (Step) -> Void, into container: inout ResultContainer) async {
         let engines = query.engines.compactMap { ref in EngineRegistry.byName[ref.name].map { ($0, ref.category) } }.filter { engine, _ in
             (query.pageno == 1 || engine.paging) && (engine.maxPage == 0 || query.pageno <= engine.maxPage)
                 && (query.timeRange == nil || engine.timeRange) && engine.accepts?(query.query) != false
         }
         guard !query.query.isEmpty, let slowest = engines.map(\.0.timeout).max() else { return }
         let timeout = min(slowest, query.timeout ?? slowest)
+        report(.asking(engines.map(\.0.name)))
 
         let outcomes = await withTaskGroup(of: (Int, Outcome).self) { group in
             for (index, (engine, category)) in engines.enumerated() {
@@ -96,7 +99,10 @@ enum Search {
                 group.addTask { [request] in (index, await ask(engine, request, timeout: timeout)) }
             }
             var all: [(Int, Outcome)] = []
-            for await outcome in group { all.append(outcome) }
+            for await outcome in group {
+                all.append(outcome)
+                report(.answered(engines[outcome.0].0.name, outcome.1))
+            }
             return all.sorted { $0.0 < $1.0 }
         }
 
@@ -104,7 +110,7 @@ enum Search {
         for (index, outcome) in outcomes {
             let engine = engines[index].0
             switch outcome {
-            case .success(var output, let time):
+            case .success(var output, let time, _):
                 if !cleaner.isEmpty { for i in output.results.indices { TrackerPatterns.clean(&output.results[i], cleaner) } }
                 container.extend(engine, output)
                 container.timings.append((engine.name, time))
@@ -118,7 +124,7 @@ enum Search {
 
     static func ask(_ engine: Engine, _ request: EngineRequest, timeout: Double) async -> Outcome {
         let start = ContinuousClock.now
-        if let output = await ResultCache.shared.get(engine, request) { return .success(output, (ContinuousClock.now - start) / .seconds(1)) }
+        if let output = await ResultCache.shared.get(engine, request) { return .success(output, (ContinuousClock.now - start) / .seconds(1), cached: true) }
         if let reason = await EngineStatus.shared.refusal(engine) { return .suspended(reason) }
         await EngineStatus.shared.sent(engine)
         do {
@@ -136,7 +142,7 @@ enum Search {
             let time = (ContinuousClock.now - start) / .seconds(1)
             await EngineStatus.shared.succeeded(engine, time: time, results: output.results.count)
             await ResultCache.shared.set(engine, request, output)
-            return .success(output, time)
+            return .success(output, time, cached: false)
         } catch {
             let error = EngineError(error)
             await EngineStatus.shared.failed(engine, error)
