@@ -1,0 +1,44 @@
+name: SearSwiftXNG
+options:
+  bundleIdPrefix: local.searswiftxng
+  deploymentTarget:
+    macOS: "26.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: 1.0.0
+    CURRENT_PROJECT_VERSION: 1
+packages:
+  SearSwiftXNGKit:
+    path: ..
+targets:
+  SearSwiftXNG:
+    type: application
+    platform: macOS
+    sources: [Sources]
+    dependencies:
+      - package: SearSwiftXNGKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.searswiftxng.app
+        CODE_SIGN_IDENTITY: "-"
+        ENABLE_HARDENED_RUNTIME: true
+    info:
+      path: Support/Info.plist
+      properties:
+        CFBundleDisplayName: SearSwiftXNG
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.utilities
+        NSHumanReadableCopyright: AGPL-3.0-or-later. Based on SearXNG.
+        NSAppTransportSecurity:
+          # our own server speaks HTTP, and some result thumbnails are HTTP only
+          NSAllowsLocalNetworking: true
+          NSAllowsArbitraryLoadsInWebContent: true
+    entitlements:
+      path: Support/SearSwiftXNG.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        com.apple.security.network.server: true
+        com.apple.security.files.user-selected.read-write: true

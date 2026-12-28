@@ -1,0 +1,124 @@
+# SearSwiftXNG
+
+[SearXNG](https://github.com/searxng/searxng) as a native macOS app in Swift. The app runs SearXNG's search service on `http://127.0.0.1:8888` and shows it in its window. Browsers and scripts on the same Mac can use it as well. No Python, no Docker, no Swift dependencies.
+
+**This is an unofficial port.** It is not made or supported by the SearXNG project.
+
+The project has two parts:
+
+- **SearSwiftXNGKit**: a Swift package for macOS 26 and iOS/iPadOS 26 with the search, the engines and the web server
+- **SearSwiftXNG** (`App/`): the Mac app, a window around the package
+
+## Build the app
+
+Needs macOS 26, Xcode 27 and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+
+```bash
+git clone https://github.com/osxdoc/SearSwiftXNG.git
+cd SearSwiftXNG/App && xcodegen && open SearSwiftXNG.xcodeproj
+```
+
+Tests run without the internet: `swift test`, or for iOS `xcodebuild test -scheme SearSwiftXNGKit -destination 'platform=iOS Simulator,name=iPhone 17'`
+
+## Use the package in your own app
+
+In Xcode: File > Add Package Dependencies, then enter `https://github.com/osxdoc/SearSwiftXNG`. In a `Package.swift`:
+
+```swift
+.package(url: "https://github.com/osxdoc/SearSwiftXNG", branch: "main")
+// in the target:
+.product(name: "SearSwiftXNGKit", package: "SearSwiftXNG")
+```
+
+```swift
+import SearSwiftXNGKit
+
+let response = try await SearXNG.search(.init("swift", categories: ["it"], language: "en"))
+for result in response.results { print(result.title, result.url) }
+
+if let next = response.next { let page2 = try await SearXNG.search(next) }
+let words = await SearXNG.suggestions(for: "swif")
+```
+
+`response` also has `answers`, `infoboxes`, `suggestions` and `unresponsiveEngines`. Fields that only some results have are in `result.extra`, for example `thumbnail_src` of images or `seed` of torrents. `SearXNG.categories` and `SearXNG.engines` list the possible names.
+
+SearXNG's web pages and HTTP API, for a web view or other programs:
+
+```swift
+let server = try await SearchServer.start(port: 8888) // keep a reference, stop() ends it. network: true lets other devices in
+webPage.load(URLRequest(url: server.url))
+```
+
+- A web view needs `NSAllowsLocalNetworking` under `NSAppTransportSecurity` in the Info.plist. A sandboxed Mac app needs the network client entitlement, and network server for `SearchServer`.
+- iOS stops the server while the app is in the background, so it is only for the app itself.
+- The license is AGPL-3.0. If you distribute an app with this package, you have to publish the app's source code under it too. The terms of Apple's App Store are widely seen as incompatible with the AGPL, check that before you submit an app there.
+
+## Use the app
+
+- The server runs as long as the app runs, also with the window closed. Change the port in the app's settings (⌘,).
+- **Other devices:** switch on "Allow access from other devices" in the settings. The server then listens on `0.0.0.0` and answers to `http://<name of the Mac>.local:8888` and its IP address. As in SearXNG there is no password and no encryption, so leave it off in networks you do not trust, and do not open it to the internet. Behind a reverse proxy, let the proxy send `127.0.0.1:8888` as `Host`.
+- **Docker** containers on the same Mac reach it at `http://host.docker.internal:8888`, also with this setting off.
+- Search syntax: `!wp paris`, `!images cats`, `:fr query`, `!!g query` (external bang), `!! query` (first result), `<3 query` (timeout).
+- API: `curl 'http://127.0.0.1:8888/search?q=searxng&format=json'`, also `csv` and `rss`. Parameters as in [SearXNG's search API](https://docs.searxng.org/dev/search_api.html).
+- Default search engine in a browser: `http://127.0.0.1:8888/search?q=%s`
+
+## Engines
+
+Shortcuts, categories, timeouts and weights are SearXNG's. Tested on 2026-12-28.
+
+| Category | Engines |
+|---|---|
+| general | duckduckgo, startpage, wikipedia, wikidata, currency, mymemory translated, bing (off by default) |
+| images | bing images, duckduckgo images, startpage images, wikicommons.images, pinterest |
+| videos | youtube, dailymotion, sepiasearch, bing videos, duckduckgo videos, wikicommons.videos |
+| news | bing news, google news, duckduckgo news, startpage news, reuters, wikinews |
+| map | openstreetmap, photon |
+| music | youtube, mixcloud, radio browser, wikicommons.audio |
+| it | github, stackoverflow, askubuntu, superuser, mdn, docker hub, arch linux wiki, gentoo, hoogle, mankier |
+| science | arxiv, pubmed, europepmc, semantic scholar, openairepublications, pdbe |
+| files | piratebay, bt4g, wikicommons.files |
+| social media | lemmy (communities, users, posts, comments), mastodon (users, hashtags), tootfinder |
+| only by !bang | 500px, 1x, stocksnap, shopify stock, chefkoch, wiktionary, wordnik, wttr.in |
+
+Not included, although SearXNG enables them by default:
+
+- Refuse automated requests: brave, vimeo, unsplash, picjumbo, genius, etymonline, lingva, dictzone, pypi, bandcamp
+- Returned nothing usable: google scholar, kickass, solidtorrents, openairedatasets (endpoint is gone)
+- Would need keys taken from other websites: google cse, pexels, soundcloud
+- google videos (depends on imitating an old phone), ahmia and torch (need Tor)
+
+SearXNG's 276 engines that are off by default are not ported, except bing.
+
+## Differences from SearXNG
+
+- Host names from the internet and background requests of other websites are refused, so that no website can use the server.
+- `json`, `csv` and `rss` are enabled. SearXNG only enables `html`.
+- Bot checks are never solved. SearXNG solves the Anubis challenge of Startpage; here the engine reports an error and pauses.
+- The timeout is 3 seconds longer until the first engine has answered after a launch, because iOS delays the first connections of a new installation.
+- `auto` uses the language of the browser and does not detect the language of the query.
+- Google News uses the RSS feed (no paging), Arch Linux Wiki the MediaWiki API.
+- English interface only. No `settings.yml`, limiter, Tor, DOI rewriting, favicons, hostname rules or OpenMetrics.
+
+## Not getting blocked
+
+Search engines block clients that ask too often. The app therefore asks as little as possible:
+
+- Answers are kept in memory for 10 minutes, empty ones for a minute. Reloading, going back and exporting do not ask again.
+- Each search engine company gets 20 requests at once, then one every 2 seconds. Further ones are answered with "too many searches".
+- An engine that refuses is left alone for 3 minutes, a CAPTCHA for up to an hour, twice as long each time it happens again. `Retry-After` is respected.
+
+This makes blocks rare but can not rule them out. The app does not try to get around them.
+
+Engines read web pages that can change at any time. `/stats` shows which engines fail.
+
+## Update SearXNG's theme and data
+
+```bash
+python3 Scripts/import_upstream.py path/to/searxng
+```
+
+## License
+
+[AGPL-3.0-or-later](LICENSE). Search logic, theme, icons and data are taken from SearXNG, © its contributors. Which version, and the licenses of the components in its JavaScript, are in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). Tracker rules are downloaded at launch from [ClearURLs](https://clearurls.xyz) (LGPL-3.0).
+
+If you publish a modified version, set `sourceURL` in [SearXNG.swift](Sources/SearSwiftXNGKit/SearXNG.swift) to your own source code. The pages of the server link to it.
