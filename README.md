@@ -4,6 +4,8 @@
 
 **This is an unofficial port.** It is not made or supported by the SearXNG project.
 
+**Use it at your own risk.** There is no warranty and I accept no liability for anything, see [Disclaimer](#disclaimer).
+
 The project has two parts:
 
 - **SearSwiftXNGKit**: a Swift package for macOS 26 and iOS/iPadOS 26 with the search, the engines and the web server
@@ -14,6 +16,8 @@ The project has two parts:
 Needs macOS 26. Download `SearSwiftXNG.zip` from the [latest release](https://github.com/osxdoc/SearSwiftXNG/releases/latest), unpack it and move the app to your Applications folder.
 
 The app is not notarized by Apple, so macOS refuses to open it the first time. Then go to System Settings > Privacy & Security and click "Open Anyway". You can also build it yourself.
+
+GitHub builds the app from every change on `main` as well: open the newest run under [Actions](https://github.com/osxdoc/SearSwiftXNG/actions/workflows/build.yml) and download `SearSwiftXNG.zip` at the bottom. That needs a GitHub account.
 
 ## Build the app
 
@@ -122,6 +126,17 @@ Engines read web pages that can change at any time. `/stats` shows which engines
 ```bash
 python3 Scripts/import_upstream.py path/to/searxng
 ```
+
+## Disclaimer
+
+This software is provided "as is", without warranty of any kind. As far as the law allows, the author accepts no responsibility or liability for any damage or other consequence of using it or of not being able to use it. This includes:
+
+- lost data, broken devices or software, costs, and security problems, for example after opening the server to a network
+- the content, correctness, legality and availability of search results and the pages, files and torrents they link to
+- blocks, bans or claims by search engines and other services. You are responsible for respecting their terms and the laws of your country.
+- other people's changes to this software and apps that contain it
+
+There is no right to support, updates or fixes. Sections 15 to 17 of the [license](LICENSE) apply. Names and trademarks belong to their owners. This project is not connected to SearXNG or to any of the search engines and services it asks.
 
 ## License
 
