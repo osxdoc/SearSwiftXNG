@@ -38,7 +38,8 @@ struct SearSwiftXNGApp: App {
         MenuBarExtra {
             ActivityMenu(log: service.log)
         } label: {
-            Image(systemName: service.log.running == 0 ? "magnifyingglass" : "magnifyingglass.circle.fill")
+            // not the plain magnifying glass, that is Spotlight
+            Image(systemName: service.log.running == 0 ? "text.magnifyingglass" : "magnifyingglass.circle.fill")
                 .accessibilityLabel(service.log.running == 0 ? "SearSwiftXNG" : "SearSwiftXNG, searching")
         }
     }
