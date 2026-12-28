@@ -9,6 +9,12 @@ The project has two parts:
 - **SearSwiftXNGKit**: a Swift package for macOS 26 and iOS/iPadOS 26 with the search, the engines and the web server
 - **SearSwiftXNG** (`App/`): the Mac app, a window around the package
 
+## Install the app
+
+Needs macOS 26. Download `SearSwiftXNG.zip` from the [latest release](https://github.com/osxdoc/SearSwiftXNG/releases/latest), unpack it and move the app to your Applications folder.
+
+The app is not notarized by Apple, so macOS refuses to open it the first time. Then go to System Settings > Privacy & Security and click "Open Anyway". You can also build it yourself.
+
 ## Build the app
 
 Needs macOS 26, Xcode 27 and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
@@ -25,7 +31,7 @@ Tests run without the internet: `swift test`, or for iOS `xcodebuild test -schem
 In Xcode: File > Add Package Dependencies, then enter `https://github.com/osxdoc/SearSwiftXNG`. In a `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/osxdoc/SearSwiftXNG", branch: "main")
+.package(url: "https://github.com/osxdoc/SearSwiftXNG", from: "1.0.0")
 // in the target:
 .product(name: "SearSwiftXNGKit", package: "SearSwiftXNG")
 ```
