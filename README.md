@@ -1,6 +1,6 @@
 # SearSwiftXNG
 
-[SearXNG](https://github.com/searxng/searxng) as a native macOS app in Swift. The app runs SearXNG's search service on `http://127.0.0.1:8888` and shows it in its window. Browsers and scripts on the same Mac can use it as well. No Python, no Docker, no Swift dependencies.
+[SearXNG](https://github.com/searxng/searxng) as a native macOS app in Swift. The app searches in its own Mac window, and runs SearXNG's search service on `http://127.0.0.1:8888` for browsers and scripts on the same Mac. No Python, no Docker, no Swift dependencies.
 
 **This is an unofficial port.** It is not made or supported by the SearXNG project.
 
@@ -9,7 +9,7 @@
 The project has two parts:
 
 - **SearSwiftXNGKit**: a Swift package for macOS 26 and iOS/iPadOS 26 with the search, the engines and the web server
-- **SearSwiftXNG** (`App/`): the Mac app, a window around the package
+- **SearSwiftXNG** (`App/`): the Mac app, with its own window and settings in SwiftUI
 
 ## Install the app
 
@@ -50,6 +50,11 @@ for result in response.results { print(result.title, result.url) }
 
 if let next = response.next { let page2 = try await SearXNG.search(next) }
 let words = await SearXNG.suggestions(for: "swif")
+
+var settings = SearchSettings(UserDefaults.standard.dictionary(forKey: "search") as? [String: String] ?? [:])
+settings[engine: "npm"] = true // SearXNG.engineList has all of them
+UserDefaults.standard.set(settings.stored, forKey: "search")
+let more = try await SearXNG.search(.init("react", categories: ["it"]), settings: settings)
 ```
 
 `response` also has `answers`, `infoboxes`, `suggestions` and `unresponsiveEngines`. Fields that only some results have are in `result.extra`, for example `thumbnail_src` of images or `seed` of torrents. `SearXNG.categories` and `SearXNG.engines` list the possible names.
@@ -61,16 +66,19 @@ let server = try await SearchServer.start(port: 8888) // keep a reference, stop(
 webPage.load(URLRequest(url: server.url))
 ```
 
-- `SearchServer.start(activity:)` takes a closure that is told about every search and the state of its engines, for a view of what the server is doing. Without it nothing about searches is kept.
+- `server.settings` is what applies to visitors who have not changed anything.
+- `SearchServer.start(activity:)` and `SearXNG.search(_:settings:activity:)` take a closure that is told about every search and the state of its engines, for a view of what the server is doing. Without it nothing about searches is kept.
 - A web view needs `NSAllowsLocalNetworking` under `NSAppTransportSecurity` in the Info.plist. A sandboxed Mac app needs the network client entitlement, and network server for `SearchServer`.
 - iOS stops the server while the app is in the background, so it is only for the app itself.
 - The license is AGPL-3.0. If you distribute an app with this package, you have to publish the app's source code under it too. The terms of Apple's App Store are widely seen as incompatible with the AGPL, check that before you submit an app there.
 
 ## Use the app
 
-- The server runs as long as the app runs, also with the window closed. All settings are on the Preferences page, which ⌘, opens too. In the app's window it has a "Server" tab for the port and access from other devices. Browsers do not get this tab, so nobody can change it from outside.
-- **Other devices:** switch on "Allow access from other devices" in the "Server" tab. The server then listens on `0.0.0.0` and answers to `http://<name of the Mac>.local:8888` and its IP address. As in SearXNG there is no password and no encryption, so leave it off in networks you do not trust, and do not open it to the internet. Behind a reverse proxy, let the proxy send `127.0.0.1:8888` as `Host`.
-- **Activity:** Window > Activity (⌥⌘A) shows the last 100 searches while they run: who asks (this window, a browser, a program through the API or another device), for what, and which engines have answered or failed. The icon in the menu bar is filled while a search is running. The list is only in memory. Words that other devices search for are not kept, unless you switch that on. Tell the people who use your server if you do.
+- Results open in your browser. Categories are in the sidebar, the time range is in the toolbar. ⌘L goes to the search field, ⌘[ and ⌘] go through your searches, ⇧⌘B opens the search in the browser.
+- **Settings (⌘,):** language, SafeSearch, suggestions, all engines, the calculator and other extras, and the server. They also apply to browsers and programs that use the server. Browsers can change them for themselves on the Preferences page, which is stored in their cookies.
+- The server runs as long as the app runs, also with the window closed. If its port is taken, the window works anyway.
+- **Other devices:** switch on "Allow access from other devices" in Settings > Server. The server then listens on `0.0.0.0` and answers to `http://<name of the Mac>.local:8888` and its IP address. As in SearXNG there is no password and no encryption, so leave it off in networks you do not trust, and do not open it to the internet. Behind a reverse proxy, let the proxy send `127.0.0.1:8888` as `Host`.
+- **Activity:** Window > Activity (⌥⌘A) shows the last 100 searches while they run: who asks (this app, a browser, a program through the API or another device), for what, and which engines have answered or failed. The icon in the menu bar is filled while a search is running. The list is only in memory. Words that other devices search for are not kept, unless you switch that on. Tell the people who use your server if you do.
 - **Docker** containers on the same Mac reach it at `http://host.docker.internal:8888`, also with this setting off.
 - Search syntax: `!wp paris`, `!images cats`, `:fr query`, `!!g query` (external bang), `!! query` (first result), `<3 query` (timeout).
 - API: `curl 'http://127.0.0.1:8888/search?q=searxng&format=json'`, also `csv` and `rss`. Parameters as in [SearXNG's search API](https://docs.searxng.org/dev/search_api.html).
@@ -133,6 +141,7 @@ Of the engines that SearXNG has switched off, these are missing:
 - Google News uses the RSS feed (no paging), Arch Linux Wiki the MediaWiki API.
 - Several engines read the current pages of websites that have changed since SearXNG's version: solidtorrents, tmdb, geizhals, ansa, niconico, naver videos, ollama, rubygems, reloado.
 - Naver images, videos and news have no paging, and the image searches of Baidu, Quark and Yandex no time range. SearXNG offers both, but the results stay the same.
+- The web pages have the name and logo of this project. Music and video players are only on the web pages, the Mac window opens such results in the browser.
 - English interface only. No `settings.yml`, limiter, Tor, DOI rewriting, favicons, hostname rules or OpenMetrics.
 
 ## Not getting blocked

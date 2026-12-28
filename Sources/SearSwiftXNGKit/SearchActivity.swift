@@ -19,10 +19,10 @@ public struct SearchActivity: Sendable, Identifiable {
     public let started = Date.now
     /// `nil` while the search is running
     public private(set) var finished: Date?
-    /// Address of the device
+    /// Address of the device. Empty if this app searches itself.
     public let client: String
     public let userAgent: String
-    /// `html` for the web page, or `json`, `csv` and `rss`
+    /// `html` for the web page, `json`, `csv` or `rss`. Empty for a search with ``SearXNG/search(_:settings:activity:)``.
     public let format: String
     public var query: String
     public let categories: [String]
@@ -40,7 +40,7 @@ public struct SearchActivity: Sendable, Identifiable {
     }
 
     /// Whether the search comes from this device
-    public var isLocal: Bool { client == "::1" || client.hasPrefix("127.") || client.hasPrefix("::ffff:127.") }
+    public var isLocal: Bool { client.isEmpty || client == "::1" || client.hasPrefix("127.") || client.hasPrefix("::ffff:127.") }
 
     /// Name of the program, as far as it gives one. Programs can claim anything here.
     public var program: String {

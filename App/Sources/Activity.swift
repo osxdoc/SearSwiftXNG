@@ -51,14 +51,12 @@ final class ActivityLog {
 
 struct ActivityView: View {
     @Bindable var log: ActivityLog
-    /// How the app's own window introduces itself
-    let ownUserAgent: String?
 
     var body: some View {
-        List(log.searches) { SearchRow(search: $0, ownUserAgent: ownUserAgent) }
+        List(log.searches) { SearchRow(search: $0) }
             .overlay {
                 if log.searches.isEmpty {
-                    ContentUnavailableView("No Searches Yet", systemImage: "magnifyingglass", description: Text("Searches from this window, browsers and the API appear here while they run."))
+                    ContentUnavailableView("No Searches Yet", systemImage: "magnifyingglass", description: Text("Searches from this app, browsers and the API appear here while they run."))
                 }
             }
             .toolbar {
@@ -76,16 +74,13 @@ struct ActivityView: View {
 
 private struct SearchRow: View {
     let search: SearchActivity
-    let ownUserAgent: String?
 
-    // shortcut: a web view of another app on this Mac looks the same, tell them apart if that ever matters
-    private var isOwnWindow: Bool { search.isLocal && search.userAgent == ownUserAgent }
-    private var source: String { isOwnWindow ? "App window" : "\(search.program), \(search.isLocal ? "this Mac" : search.client)" }
-    private var kind: String { search.format == "html" ? "Web page" : "API (\(search.format.uppercased()))" }
+    private var source: String { search.client.isEmpty ? "This app" : "\(search.program), \(search.isLocal ? "this Mac" : search.client)" }
+    private var kind: String? { search.client.isEmpty ? nil : search.format == "html" ? "Web page" : "API (\(search.format.uppercased()))" }
     /// No search engine was asked, the answers of an earlier search were still there
     private var isFromMemory: Bool { !search.engines.isEmpty && search.engines.allSatisfy { if case .answered(_, cached: true) = $0.state { true } else { false } } }
     private var details: String {
-        ([source, kind] + (search.categories.isEmpty ? [] : [search.categories.joined(separator: ", ")]) + (search.page > 1 ? ["page \(search.page)"] : []) + (isFromMemory ? ["answered from memory"] : [])).joined(separator: " · ")
+        ([source, kind].compactMap(\.self) + (search.categories.isEmpty ? [] : [search.categories.joined(separator: ", ")]) + (search.page > 1 ? ["page \(search.page)"] : []) + (isFromMemory ? ["answered from memory"] : [])).joined(separator: " · ")
     }
 
     var body: some View {

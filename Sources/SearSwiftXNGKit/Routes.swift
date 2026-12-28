@@ -1,9 +1,14 @@
 import Foundation
 import Network
+import Synchronization
 
 /// Answers all requests, the counterpart of searx/webapp.py.
 struct Routes: Sendable {
+    /// What applies to visitors who have not changed anything
+    final class Defaults: Sendable { let preferences = Mutex(Preferences()) }
+
     var activity: (@Sendable (SearchActivity) -> Void)?
+    var defaults = Defaults()
 
     /// Without this check any website could read our answers through DNS rebinding: its own domain would point to us.
     /// IP addresses and names that can not be registered on the internet are safe.
@@ -33,7 +38,7 @@ struct Routes: Sendable {
         guard ["GET", "HEAD", "POST"].contains(request.method) else { return HTTPResponse(405, "") }
 
         let form = request.form
-        var context = PageContext(preferences: Preferences(), baseURL: "http://\(host)/", form: form, cookies: request.cookies)
+        var context = PageContext(preferences: defaults.preferences.withLock { $0.asDefaults }, baseURL: "http://\(host)/", form: form, cookies: request.cookies)
         if !context.preferences.parse(request.cookies) { context.errors.append("Invalid settings, please edit your preferences") }
         if request.path != "/preferences" || request.method != "POST" {
             let valid = if let hash = form["preferences"], !hash.isEmpty { context.preferences.parse(encoded: hash) } else { context.preferences.parse(form) }
@@ -73,8 +78,8 @@ struct Routes: Sendable {
         case "/manifest.json": return json(manifest(context.baseURL))
         case "/healthz": return HTTPResponse(type: "text/plain; charset=utf-8", "OK")
         case "/robots.txt": return HTTPResponse(type: "text/plain; charset=utf-8", "User-agent: *\nAllow: /info/en/about\nDisallow: /stats\nDisallow: /image\nDisallow: /preferences\nDisallow: /*?*q=*\n")
-        case "/favicon.ico": return file("static/themes/simple/img/favicon.png")
-        default: return request.path.hasPrefix("/static/") ? file(String(request.path.dropFirst())) : HTTPResponse(404, pages.notFound())
+        case "/favicon.ico": return file("brand/icon-192.png")
+        default: return request.path.hasPrefix("/static/") || request.path.hasPrefix("/brand/") ? file(String(request.path.dropFirst())) : HTTPResponse(404, pages.notFound())
         }
     }
 
@@ -170,9 +175,9 @@ struct Routes: Sendable {
         <?xml version="1.0" encoding="UTF-8"?>
         <rss version="2.0" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:atom="http://www.w3.org/2005/Atom">
         <channel>
-        <title>SearXNG search: \(q)</title>
+        <title>SearSwiftXNG search: \(q)</title>
         <link>\(context.baseURL)search?q=\((context.form["q"] ?? "").percentEncoded)</link>
-        <description>Search results for "\(q)" - SearXNG</description>
+        <description>Search results for "\(q)" - SearSwiftXNG</description>
         <opensearch:startIndex>1</opensearch:startIndex>
         <atom:link rel="search" type="application/opensearchdescription+xml" href="\(context.baseURL)opensearch.xml"/>
         <opensearch:Query role="request" searchTerms="\(q)" startPage="1"/>
@@ -236,7 +241,7 @@ struct Routes: Sendable {
                     "language_support": .bool(e.languages), "languages": [], "regions": [], "safesearch": .bool(e.safesearch), "time_range_support": .bool(e.timeRange), "timeout": .double(e.timeout),
                 ]
             }),
-            "plugins": .array(Plugins.all.map { ["name": .string($0.id), "enabled": .bool($0.active)] }), "instance_name": "SearXNG", "locales": ["en": "English"], "default_locale": "",
+            "plugins": .array(Plugins.all.map { ["name": .string($0.id), "enabled": .bool($0.active)] }), "instance_name": "SearSwiftXNG", "locales": ["en": "English"], "default_locale": "",
             "autocomplete": .string(Preferences.defaults["autocomplete"]!), "safe_search": 0, "default_theme": "simple", "version": .string(SearXNG.version),
             "brand": ["PRIVACYPOLICY_URL": false, "CONTACT_URL": false, "GIT_URL": .string(SearXNG.sourceURL), "GIT_BRANCH": "main", "DOCS_URL": "https://docs.searxng.org/"],
             "limiter": ["enabled": false, "botdetection.ip_limit.link_token": false, "botdetection.ip_lists.pass_searxng_org": false],
@@ -245,10 +250,10 @@ struct Routes: Sendable {
     }
 
     private func manifest(_ base: String) -> JSON {
-        let img = base + "static/themes/simple/img/"
+        let img = base + "brand/"
         return [
-            "name": "SearXNG", "short_name": "SearXNG", "start_url": "/", "display": "standalone", "theme_color": "#3050ff", "background_color": "#fff",
-            "icons": [["src": .string(img + "favicon.svg"), "sizes": "any", "type": "image/svg+xml"], ["src": .string(img + "512.png"), "sizes": "512x512", "type": "image/png"]],
+            "name": "SearSwiftXNG", "short_name": "SearSwiftXNG", "start_url": "/", "display": "standalone", "theme_color": "#3050ff", "background_color": "#fff",
+            "icons": [["src": .string(img + "icon.svg"), "sizes": "any", "type": "image/svg+xml"], ["src": .string(img + "icon-512.png"), "sizes": "512x512", "type": "image/png"]],
         ]
     }
 
@@ -257,15 +262,15 @@ struct Routes: Sendable {
         return """
         <?xml version="1.0" encoding="utf-8"?>
         <OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/" xmlns:moz="http://www.mozilla.org/2006/browser/search/">
-          <ShortName>SearXNG</ShortName>
-          <LongName>SearXNG metasearch</LongName>
-          <Description>SearXNG is a metasearch engine that respects your privacy.</Description>
+          <ShortName>SearSwiftXNG</ShortName>
+          <LongName>SearSwiftXNG metasearch</LongName>
+          <Description>SearSwiftXNG is a metasearch engine that respects your privacy.</Description>
           <InputEncoding>UTF-8</InputEncoding>
-          <Image type="image/png">\(base)static/themes/simple/img/favicon.png</Image>
+          <Image type="image/png">\(base)brand/icon-192.png</Image>
           <Url rel="results" type="text/html" method="GET" template="\(base)search?q={searchTerms}"/>
           \(context.preferences["autocomplete"].isEmpty ? "" : "<Url rel=\"suggestions\" type=\"application/x-suggestions+json\" method=\"GET\" template=\"\(base)autocompleter?q={searchTerms}\"/>")
           <Url rel="self" type="application/opensearchdescription+xml" template="\(base)opensearch.xml"/>
-          <Query role="example" searchTerms="SearXNG"/>
+          <Query role="example" searchTerms="weather"/>
           <moz:SearchForm>\(base)search</moz:SearchForm>
         </OpenSearchDescription>
         """

@@ -33,15 +33,15 @@ git.waitUntilExit()
 guard git.terminationStatus == 0, !commit.isEmpty else { fatalError("not a git checkout: \(checkout.path)") }
 try "https://github.com/searxng/searxng/tree/\(commit)\n".write(to: out.appending(path: "UPSTREAM.txt"), atomically: true, encoding: .utf8)
 
-// theme: CSS, JS and images, without source maps and the right-to-left variant
+// theme: CSS, JS and images, without source maps, the right-to-left variant and SearXNG's logo. Ours is in Assets/brand.
 let theme = src.appending(path: "static/themes/simple")
+let logos: Set = ["img/searxng.png", "img/searxng.svg", "img/favicon.png", "img/favicon.svg", "img/192.png", "img/512.png"]
 let themeFiles = try files.subpathsOfDirectory(atPath: theme.path)
 try? files.removeItem(at: out.appending(path: "static"))
-for path in themeFiles where !path.contains("-rtl") && !path.contains("rss") && !path.hasSuffix(".map") {
+for path in themeFiles where !path.contains("-rtl") && !path.contains("rss") && !path.hasSuffix(".map") && !logos.contains(path) {
     let file = theme.appending(path: path)
     if try file.resourceValues(forKeys: [.isDirectoryKey]).isDirectory != true { try copy(file, out.appending(path: "static/themes/simple/" + path)) }
 }
-try copy(src.appending(path: "templates/simple/searxng-wordmark.min.svg"), out.appending(path: "wordmark.svg"))
 try copy(checkout.appending(path: "LICENSE"), root.appending(path: "LICENSE"))
 try copy(data.appending(path: "external_bangs.json"), out.appending(path: "external_bangs.json"))
 

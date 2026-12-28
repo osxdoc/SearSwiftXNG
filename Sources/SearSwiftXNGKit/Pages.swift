@@ -17,7 +17,6 @@ struct PageContext: Sendable {
 /// The HTML of SearXNG's "simple" theme. Element ids and classes must stay as they are, its CSS and JavaScript rely on them.
 struct Pages {
     private static let icons = Assets.json("icons.json")
-    private static let wordmark = Assets.data("wordmark.svg").map { String(decoding: $0, as: UTF8.self) } ?? ""
     private static let secret = SymmetricKey(size: .bits256)
 
     let context: PageContext
@@ -91,19 +90,19 @@ struct Pages {
         <head>
           <meta charset="UTF-8">
           <meta name="endpoint" content="\(endpoint)">
-          <meta name="description" content="SearXNG — a privacy-respecting, open metasearch engine">
+          <meta name="description" content="SearSwiftXNG — a privacy-respecting, open metasearch engine">
           <meta name="generator" content="SearSwiftXNG/\(SearXNG.version)">
           <meta name="referrer" content="no-referrer">
           <meta name="robots" content="noarchive">
           <meta name="viewport" content="width=device-width, initial-scale=1">
-          <title>\(title.isEmpty ? "" : e(title) + " - ")SearXNG</title>
+          <title>\(title.isEmpty ? "" : e(title) + " - ")SearSwiftXNG</title>
           <script type="module" src="/static/themes/simple/sxng-core.min.js" client_settings="\(settings.data.base64EncodedString())"></script>
           \(head)
           <link rel="stylesheet" href="/static/themes/simple/sxng-ltr.min.css" type="text/css" media="screen">
           <noscript><link rel="stylesheet" href="/static/themes/simple/sxng-noscript.min.css" type="text/css"></noscript>
-          <link title="SearXNG" type="application/opensearchdescription+xml" rel="search" href="/opensearch.xml">
-          <link rel="icon" href="/static/themes/simple/img/favicon.png" sizes="any">
-          <link rel="icon" href="/static/themes/simple/img/favicon.svg" type="image/svg+xml">
+          <link title="SearSwiftXNG" type="application/opensearchdescription+xml" rel="search" href="/opensearch.xml">
+          <link rel="icon" href="/brand/icon-192.png" sizes="192x192">
+          <link rel="icon" href="/brand/icon.svg" type="image/svg+xml">
           <link rel="manifest" href="/manifest.json">
         </head>
         <body class="\(endpoint)_endpoint">
@@ -113,12 +112,12 @@ struct Pages {
               \(endpoint == "info" ? "" : "<a href=\"/info/en/about\" class=\"link_on_top_about\">\(big("information-circle"))<span>About</span></a>")
               \(endpoint == "preferences" ? "" : "<a href=\"/preferences\" class=\"link_on_top_preferences\">\(big("settings"))<span>Preferences</span></a>")
             </nav>
-            \(header ? "<a href=\"/\"><img class=\"logo\" src=\"/static/themes/simple/img/searxng.png\" alt=\"SearXNG\"></a>" : "")
+            \(header ? "<a href=\"/\"><img class=\"logo\" src=\"/brand/icon.svg\" alt=\"SearSwiftXNG\"></a>" : "")
             \(content)
           </main>
           <footer><p>
-            Powered by <a href="/info/en/about">SearSwiftXNG</a> - \(SearXNG.version) — a privacy-respecting, open metasearch engine<br>
-            <a href="\(SearXNG.sourceURL)">Source code</a> | <a href="/stats">Engine stats</a> | based on <a href="https://github.com/searxng/searxng">SearXNG</a>
+            <a href="/info/en/about">SearSwiftXNG</a> - \(SearXNG.version) — a privacy-respecting, open metasearch engine<br>
+            <a href="\(SearXNG.sourceURL)">Source code</a> | <a href="/stats">Engine stats</a> | <a href="/info/en/about">About and licenses</a>
           </p></footer>
         </body>
         </html>
@@ -127,7 +126,7 @@ struct Pages {
 
     private static let translations: JSON = [
         "no_item_found": "No item found", "Source": "Source", "error_loading_next_page": "Error loading the next page", "close": "close",
-        "hotkeys_navigation_title": "How to navigate SearXNG with hotkeys", "hotkeys_category_control": "Control", "hotkeys_category_results": "Results",
+        "hotkeys_navigation_title": "How to navigate SearSwiftXNG with hotkeys", "hotkeys_category_control": "Control", "hotkeys_category_results": "Results",
         "hotkeys_category_navigation": "Navigation", "hotkeys_category_other": "Other", "hotkeys_remove_focus": "remove focus from the focused input",
         "hotkeys_copy_url": "copy url of the selected result to the clipboard", "hotkeys_toggle_help": "toggle help window", "hotkeys_focus_search": "focus on the search input",
         "hotkeys_next_page": "go to next page", "hotkeys_open_result": "open search result", "hotkeys_previous_page": "go to previous page",
@@ -156,7 +155,7 @@ struct Pages {
         let categories = preferences.selectedCategories(context.form)
         return frame("index", """
         <div class="index">
-          <div class="title"><h1>SearXNG</h1></div>
+          <div style="text-align:center;margin:4rem auto 1.5rem"><img src="/brand/icon.svg" alt="" width="96" height="96"><h1 style="display:block;visibility:visible;font-size:2rem;margin:.75rem 0 0">SearSwiftXNG</h1></div>
           <form id="search" method="\(context.method)" action="/search" role="search">
             <div id="search_header">\(searchBox(""))</div>
             \(categories.map { hidden("category_" + $0, "1") }.joined())
@@ -216,10 +215,10 @@ struct Pages {
                                                             "time_range": query.timeRange ?? "", "language": query.selectedLocale, "safesearch": String(query.safesearch), "format": "rss"])
 
         return frame("results", title: preferences.isOn("query_in_title") ? typed : "",
-                     head: "<link rel=\"alternate\" type=\"application/rss+xml\" title=\"SearXNG search: \(e(typed))\" href=\"\(e(rss))\">", """
+                     head: "<link rel=\"alternate\" type=\"application/rss+xml\" title=\"SearSwiftXNG search: \(e(typed))\" href=\"\(e(rss))\">", """
         <form id="search" method="\(context.method)" action="/search" role="search">
           <div id="search_header">
-            <a id="search_logo" href="/" tabindex="0" title="Display the front page"><span hidden>SearXNG</span>\(Self.wordmark)</a>
+            <a id="search_logo" href="/" tabindex="0" title="Display the front page"><img src="/brand/icon.svg" alt="SearSwiftXNG" width="32" height="32"></a>
             \(searchBox(typed, button: buttons && !query.categories.isEmpty ? "name=\"category_\(e(query.categories[0].replacing(" ", with: "_")))\"" : ""))
             \(categories(selected: query.categories, buttons: buttons))
           </div>
@@ -536,16 +535,16 @@ struct Pages {
             + onOff("center_alignment", "Center Alignment", "Display results in the center of the page (Oscar layout).")
             + onOff("results_on_new_tab", "Results in new tabs", "Open result links in new browser tabs")
             + onOff("search_on_category_select", "Search on category select", "Perform a search immediately if a category is selected. Disable to select multiple categories")
-            + pick("hotkeys", "Hotkeys", [("default", "SearXNG"), ("vim", "Vim-like")], "Navigate search results with hotkeys (JavaScript required). Press \"h\" key on main or result page to get help.")
+            + pick("hotkeys", "Hotkeys", [("default", "Default"), ("vim", "Vim-like")], "Navigate search results with hotkeys (JavaScript required). Press \"h\" key on main or result page to get help.")
             + pick("url_formatting", "URL formatting", [("pretty", "Pretty"), ("full", "Full"), ("host", "Host")], "Change result URL formatting") + plugins("ui")
         let privacy = pick("method", "HTTP Method", [("POST", "POST"), ("GET", "GET")], "Change how forms are submitted")
-            + onOff("image_proxy", "Image proxy", "Proxy image results through SearXNG")
+            + onOff("image_proxy", "Image proxy", "Load the images of results through this server")
             + onOff("query_in_title", "Query in the page's title", "When enabled, the result page's title contains your query. Your browser can record this title") + plugins("privacy")
         let enginesTab = "<p>Currently used search engines</p><div class=\"tabs\" role=\"tablist\">" + (EngineRegistry.tabs + [EngineRegistry.other]).enumerated().map { i, category in
             tab("enginetab", "category_" + category.replacing(" ", with: "_"), category, checked: i == 0, engineTable(category, stats))
         }.joined() + "</div>"
         let cookieTab = """
-        <p class="text-muted">This is the list of cookies and their values SearXNG is storing on your computer.<br>With this list, you can assess the transparency of SearXNG.<br></p>\(cookies)
+        <p class="text-muted">This is the list of cookies and their values SearSwiftXNG is storing on your computer.<br>With this list, you can assess the transparency of SearSwiftXNG.<br></p>\(cookies)
         <h4>Search URL of the currently saved preferences:</h4><div class="selectable_url"><pre>\(context.baseURL)?preferences=\(hash)&amp;q=%s</pre></div>
         <p class="small_font">Note: specifying custom settings in the search URL can reduce privacy by leaking data to the clicked result sites.</p>
         <h4>URL to restore your preferences in another browser:</h4><div class="selectable_url"><pre>\(context.baseURL)preferences?preferences=\(hash)</pre></div>
@@ -554,7 +553,7 @@ struct Pages {
         """
         let queries = """
         <div class="scrollx"><table class="striped"><tr><th>Allow</th><th>Keywords (first word in query)</th><th>Name</th><th>Description</th><th>Examples</th></tr>
-        <tr class="pref-group"><th scope="colgroup" colspan="5">This is the list of SearXNG's instant answering modules.</th></tr>\(special)
+        <tr class="pref-group"><th scope="colgroup" colspan="5">This is the list of the instant answering modules.</th></tr>\(special)
         <tr class="pref-group"><th scope="colgroup" colspan="5">This is the list of plugins.</th></tr>\(queryPlugins)</table></div>
         """
         let preview = context.form["preferences_preview_only"] == "true" ? "<div class=\"dialog-warning-block\"><p>This is a preview of the settings used by the 'Search URL' you used to get here.</p><ul><li>Press save to copy these preferences to your browser.</li><li>Click here to view your browser preferences instead: <a href=\"/preferences\">/preferences</a></li></ul></div>" : ""
@@ -635,20 +634,20 @@ struct Pages {
             <h1>About SearSwiftXNG</h1>
             <p>SearSwiftXNG is a native macOS port of <a href="https://docs.searxng.org/">SearXNG</a>, a metasearch engine that aggregates the results of other <a href="/preferences">search engines</a> while not storing information about its users. It is not an official product of the SearXNG project.</p>
             <h2>How does it work?</h2>
-            <p>The app runs a small web server that only this Mac can reach. The window of the app and every browser on this Mac show the same pages at <a href="/">\(e(context.baseURL))</a>. Your queries go from this Mac directly to the search engines, without a server in between, so the engines see your IP address.</p>
+            <p>The app runs a small web server that only this Mac can reach. Every browser on this Mac can use it at <a href="/">\(e(context.baseURL))</a>. Your queries go from this Mac directly to the search engines, without a server in between, so the engines see your IP address.</p>
             <h2>How do I set it as the default search engine?</h2>
             <p>Open <a href="/">\(e(context.baseURL))</a> in your browser and add it as a search engine (<a href="https://support.mozilla.org/en-US/kb/add-or-remove-search-engine-firefox">Firefox</a>, <a href="https://support.google.com/chrome/answer/95426">Chrome</a>). The search address is <code>\(e(context.baseURL))search?q=%s</code>. The app has to be running.</p>
             <h2>Search API</h2>
-            <p><code>GET \(e(context.baseURL))search?q=searxng&amp;format=json</code> returns the results as JSON, <code>csv</code> and <code>rss</code> work as well. The parameters are those of <a href="https://docs.searxng.org/dev/search_api.html">SearXNG's search API</a>.</p>
+            <p><code>GET \(e(context.baseURL))search?q=weather&amp;format=json</code> returns the results as JSON, <code>csv</code> and <code>rss</code> work as well. The parameters are those of <a href="https://docs.searxng.org/dev/search_api.html">SearXNG's search API</a>.</p>
             <h2>License</h2>
             <p>Search logic, theme, icons and data come from <a href="https://github.com/searxng/searxng">SearXNG</a>, © its contributors. SearSwiftXNG is free software under the same license, the <a href="https://www.gnu.org/licenses/agpl-3.0.html">GNU Affero General Public License, version 3 or later</a>. Get its <a href="\(SearXNG.sourceURL)">source code</a>.</p>
             """
         case "search-syntax": content = """
             <h1>Search syntax</h1>
-            <p>SearXNG comes with a search syntax by which you can modify the categories, engines, languages, and more. See the <a href="/preferences">preferences</a> for the list of engines and categories.</p>
+            <p>SearSwiftXNG comes with a search syntax by which you can modify the categories, engines, languages, and more. See the <a href="/preferences">preferences</a> for the list of engines and categories.</p>
             <h2><code>!</code> Select engine and category</h2><p>Abbreviations of the engines are also accepted. Engine and category modifiers can be combined.</p><ul>\(["!wp paris", "!wikipedia paris", "!map paris", "!images Wau Holland", "!ddg !wp paris"].map(search).joined())</ul>
             <h2><code>:</code> Select language</h2><ul>\(search(":fr !wp Wau Holland"))</ul>
-            <h2><code>!!&lt;bang&gt;</code> External bangs</h2><p>SearXNG supports the external bangs from <a href="https://duckduckgo.com/bang">DuckDuckGo</a>. Your search will be performed directly in the external search engine, SearXNG cannot protect your privacy with this.</p><ul>\(search("!!wfr Wau Holland"))</ul>
+            <h2><code>!!&lt;bang&gt;</code> External bangs</h2><p>SearSwiftXNG supports the external bangs from <a href="https://duckduckgo.com/bang">DuckDuckGo</a>. Your search will be performed directly in the external search engine, SearSwiftXNG cannot protect your privacy with this.</p><ul>\(search("!!wfr Wau Holland"))</ul>
             <h2><code>!!</code> Automatic redirect</h2><p>Include <code>!!</code> as a separate word and you will be redirected to the first result.</p><ul>\(search("!! Wau Holland"))</ul>
             <h2><code>&lt;</code> Timeout</h2><p>Values below 100 are seconds, others milliseconds.</p><ul>\(search("<3 paris"))</ul>
             <h2>Special queries</h2><ul>\(["random uuid", "avg 123 548 2.04 24.2", "sha512 lorem ipsum", "time Berlin", "10 km to mi", "10 usd to eur", "en-de house", "!wttr Berlin"].map(search).joined())</ul>

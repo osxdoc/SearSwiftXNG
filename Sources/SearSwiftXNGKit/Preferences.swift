@@ -1,7 +1,7 @@
 import Foundation
 
 /// User settings, stored in cookies like SearXNG does. Nothing is kept on the server.
-struct Preferences: Sendable {
+struct Preferences: Sendable, Equatable {
     static let defaults = [
         "language": "auto", "autocomplete": "duckduckgo", "image_proxy": "0", "method": "GET", "safesearch": "0", "results_on_new_tab": "0", "simple_style": "auto",
         "center_alignment": "0", "query_in_title": "0", "search_on_category_select": "1", "hotkeys": "default", "url_formatting": "pretty",
@@ -17,6 +17,8 @@ struct Preferences: Sendable {
     /// `name__category` like in SearXNG's cookies
     private(set) var engines: [String: Bool] = Preferences.defaultEngines
     private(set) var plugins: [String: Bool] = Preferences.defaultPlugins
+    /// Cookies only have what differs from these
+    private var baseEngines = Preferences.defaultEngines, basePlugins = Preferences.defaultPlugins
 
     private static let defaultPlugins = Dictionary(uniqueKeysWithValues: Plugins.all.map { ($0.id, $0.active) })
     private static let defaultEngines = Dictionary(uniqueKeysWithValues: EngineRegistry.all.flatMap { engine in
@@ -24,6 +26,17 @@ struct Preferences: Sendable {
     })
 
     subscript(name: String) -> String { values[name] ?? "" }
+
+    mutating func set(engine: String, on: Bool) { for key in engines.keys where key.hasPrefix(engine + "__") { engines[key] = on } }
+    mutating func set(plugin: String, on: Bool) { if plugins[plugin] != nil { plugins[plugin] = on } }
+
+    /// The same choices as a starting point for the visitors of the server, who can change them for themselves.
+    var asDefaults: Preferences {
+        var copy = self
+        (copy.baseEngines, copy.basePlugins) = (engines, plugins)
+        return copy
+    }
+
     func isOn(_ name: String) -> Bool { values[name] == "1" }
 
     var enabledPlugins: Set<String> { Set(plugins.filter(\.value).keys) }
@@ -78,10 +91,10 @@ struct Preferences: Sendable {
         var cookies = values
         cookies["categories"] = categories.joined(separator: ",")
         let changed = { (now: [String: Bool], before: [String: Bool], on: Bool) in now.filter { $0.value == on && before[$0.key] != on }.keys.sorted().joined(separator: ",") }
-        cookies["disabled_engines"] = changed(engines, Self.defaultEngines, false)
-        cookies["enabled_engines"] = changed(engines, Self.defaultEngines, true)
-        cookies["disabled_plugins"] = changed(plugins, Self.defaultPlugins, false)
-        cookies["enabled_plugins"] = changed(plugins, Self.defaultPlugins, true)
+        cookies["disabled_engines"] = changed(engines, baseEngines, false)
+        cookies["enabled_engines"] = changed(engines, baseEngines, true)
+        cookies["disabled_plugins"] = changed(plugins, basePlugins, false)
+        cookies["enabled_plugins"] = changed(plugins, basePlugins, true)
         return cookies
     }
 
