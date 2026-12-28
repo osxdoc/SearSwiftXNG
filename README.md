@@ -32,6 +32,8 @@ Tests run without the internet: `swift test`, or for iOS `xcodebuild test -schem
 
 ## Use the package in your own app
 
+The whole search runs inside your app, on iPhone, iPad and Mac. It asks the search engines directly. No SearSwiftXNG app, server or other service is needed.
+
 In Xcode: File > Add Package Dependencies, then enter `https://github.com/osxdoc/SearSwiftXNG`. In a `Package.swift`:
 
 ```swift
@@ -146,7 +148,7 @@ Engines read web pages that can change at any time. `/stats` shows which engines
 ## Update SearXNG's theme and data
 
 ```bash
-python3 Scripts/import_upstream.py path/to/searxng
+swift Scripts/import_upstream.swift path/to/searxng
 ```
 
 ## Disclaimer

@@ -3,7 +3,7 @@ import Foundation
 
 // MARK: - Bundled data
 
-/// Files imported from SearXNG by Scripts/import_upstream.py.
+/// Files imported from SearXNG by Scripts/import_upstream.swift.
 enum Assets {
     static func data(_ path: String) -> Data? {
         Bundle.module.resourceURL.flatMap { try? Data(contentsOf: $0.appending(path: "Assets/" + path)) }
