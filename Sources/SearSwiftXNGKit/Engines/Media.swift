@@ -15,7 +15,7 @@ let mediaEngines: [Engine] = [
     Engine(name: "dailymotion", shortcut: "dm", categories: ["videos"], website: "https://www.dailymotion.com",
            paging: true, timeRange: true, safesearch: true, languages: true, search: Dailymotion.search),
     Engine(name: "sepiasearch", shortcut: "sep", categories: ["videos"], website: "https://sepiasearch.org",
-           paging: true, timeRange: true, safesearch: true, languages: true, search: SepiaSearch.search),
+           paging: true, timeRange: true, safesearch: true, languages: true, search: SepiaSearch.search("https://sepiasearch.org")),
     Engine(name: "bing videos", shortcut: "biv", categories: ["videos", "web"], website: "https://www.bing.com/videos",
            paging: true, timeRange: true, safesearch: true, languages: true, network: "bing", search: Bing.videos),
     Engine(name: "duckduckgo videos", shortcut: "ddv", categories: ["videos"], website: "https://duckduckgo.com/",
@@ -251,24 +251,27 @@ enum Dailymotion {
     }
 }
 
+/// PeerTube's search API, which SepiaSearch has too.
 enum SepiaSearch {
     static let traits = Traits("sepiasearch")
-    static let search: @Sendable (EngineRequest) async throws -> EngineOutput = { request in
+    static func search(_ base: String, languages: Bool = true) -> EngineSearch { { request in
         var args = formEncode(["search": request.query, "start": String((request.pageno - 1) * 10), "count": "10", "sort": "-match", "nsfw": request.safesearch == 0 ? "both" : "false"])
-        if let language = traits.language(request.locale) { args += "&languageOneOf[]=\(language)&boostLanguages[]=\(language)" }
+        if languages, let language = traits.language(request.locale) { args += "&languageOneOf[]=\(language)&boostLanguages[]=\(language)" }
         if let range = request.timeRange {
             let days = ["day": 0, "week": 7, "month": 30, "year": 365][range] ?? 0
             args += "&startDate=" + formatDate(.now.addingTimeInterval(Double(-days) * 86400), "yyyy-MM-dd")
         }
-        return parse(try await request.http.get("https://sepiasearch.org/api/v1/search/videos?" + args).json())
-    }
+        return parse(try await request.http.get(base + "/api/v1/search/videos?" + args).json(), base)
+    } }
 
-    static func parse(_ json: JSON) -> EngineOutput {
+    static func parse(_ json: JSON, _ base: String) -> EngineOutput {
         EngineOutput(results: json["data"].array.compactMap { item in
             guard let url = item["url"].string else { return nil }
+            // PeerTube servers only have paths, they show the videos of other servers too
+            let link = { (name: String) in item[name + "Url"].string ?? item[name + "Path"].string.map { base + $0 } }
             let channel = item["channel"]
-            var result = videoResult(url: url, title: item["name"].text, content: htmlToText(item["description"].text), iframe: item["embedUrl"].text,
-                                     thumbnail: item["thumbnailUrl"].string ?? item["previewUrl"].text, length: durationText(item["duration"].double))
+            var result = videoResult(url: url, title: item["name"].text, content: htmlToText(item["description"].text), iframe: link("embed") ?? "",
+                                     thumbnail: link("thumbnail") ?? link("preview") ?? "", length: durationText(item["duration"].double))
             result.author = item["account"]["displayName"].text
             result.views = item["views"].double.map(humanizeNumber) ?? ""
             result.publishedDate = parseDate(item["publishedAt"].string)

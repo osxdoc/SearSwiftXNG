@@ -112,16 +112,18 @@ These are off by default, as in SearXNG. Switch them on under Preferences > Engi
 
 | Category | Engines |
 |---|---|
-| general | abcnyheter, bpb, encyclosearch, mwmbl, naver, openlibrary, quark, reloado, seznam, wiby, wikibooks, wikiquote, wikisource, wikispecies, wikiversity, wikivoyage, yandex |
-| images | artic, baidu images, devicons, findthatmeme, flaticon, flickr, frinkiac, iconify, imgur, ipernity, lucide, material icons, naver images, openverse, quark images, qwant images, selfhst icons, sogou images, uxwing, yandex images |
-| videos | acfun, bitchute, google play movies, ina, iqiyi, media.ccc.de, mediathekviewweb, naver videos, niconico, odysee, pixabay videos, qwant videos, sogou videos |
+| general | abcnyheter, bpb, crowdview, encyclosearch, fastbot, keenable, mwmbl, naver, openlibrary, purili, quark, readerfunded, reloado, seznam, wiby, wikibooks, wikiquote, wikisource, wikispecies, wikiversity, wikivoyage, yandex |
+| images | artic, baidu images, devicons, findthatmeme, flaticon, flickr, frinkiac, iconify, imgur, ipernity, lucide, material icons, naver images, openverse, quark images, qwant images, selfhst icons, sogou images, uxwing, wallhaven, yandex images |
+| videos | acfun, bitchute, google play movies, ina, iqiyi, media.ccc.de, mediathekviewweb, naver videos, niconico, odysee, peertube, pixabay videos, qwant videos, sogou videos |
 | news | ansa, il post, naver news, qwant news, tagesschau |
 | music | deezer |
-| it | alpine linux packages, apk mirror, apple app store, baidu kaifa, cachy os packages, caddy.community, crates.io, discuss.python, fdroid, gitlab, google play apps, hackernews, hex, huggingface, huggingface datasets, huggingface spaces, lib.rs, microsoft learn, national vulnerability database, nixos wiki, npm, nuget, ollama, packagist, pi-hole.community, pkg.go.dev, pub.dev, rubygems, voidlinux |
+| it | alpine linux packages, apk mirror, apple app store, baidu kaifa, cachy os packages, caddy.community, crates.io, discuss.python, ecosystems, fdroid, gitea.com, gitlab, google play apps, hackernews, hex, huggingface, huggingface datasets, huggingface spaces, lib.rs, metacpan, microsoft learn, national vulnerability database, nixos wiki, npm, nuget, ollama, packagist, pi-hole.community, pkg.go.dev, pub.dev, repology, rubygems, voidlinux |
 | science | crossref, openalex |
 | files | btdigg, nyaa |
 | social media | 9gag |
-| only by !bang | ddg definitions, destatis, duckduckgo weather, duden, emojipedia, fyyd, geizhals, imdb, jisho, magnific, moviepilot, openmeteo, pixabay images, podchaser, rottentomatoes, senscritique, steam, tmdb |
+| only by !bang | ddg definitions, destatis, duckduckgo weather, duden, emojipedia, fyyd, geizhals, imdb, jisho, magnific, moviepilot, openmeteo, pixabay images, podchaser, rottentomatoes, senscritique, steam, tmdb, woxikon.de synonyme |
+
+Crowdview finds nothing for most searches and fastbot for many. Their own websites show the same. Ecosystems only finds exact package names. The results of readerfunded come from [ReaderFunded](https://readerfunded.com), a small index of websites that are paid for by their readers. [Keenable's terms](https://keenable.ai/terms) allow personal use only and forbid passing its results on, so leave it off if other people use your server. [Purili](https://puri.li/terms) is for personal, non-commercial use.
 
 Not included, although SearXNG enables them by default:
 
@@ -130,12 +132,14 @@ Not included, although SearXNG enables them by default:
 - Would need keys taken from other websites: google cse, pexels, soundcloud
 - google videos (depends on imitating an old phone), ahmia and torch (need Tor)
 
-Of the engines that SearXNG has switched off, these are missing:
+Of the engines that SearXNG has switched off, these are missing. Not every one of them has been tried:
 
 - Need an account, an API key or a server of your own
-- Answer programs with a bot check or an error: for example baidu, sogou, qwant (web), bilibili, codeberg, metacpan, yahoo, 1337x, annas archive
+- Answer programs with a bot check or an error: for example baidu, sogou, qwant (web), bilibili, codeberg, yahoo, 1337x, annas archive
 - Only work with a faked identity or with tokens taken from the website: google, google images, brave, wolframalpha, giphy, tineye
 - habrahabr shows its results only with JavaScript
+- Could not be reached when tested: for example library genesis, mozhi, wikimini, free software directory
+- Engines that SearXNG marks as `inactive`, for example openclipart and deviantart. Included are purili, readerfunded, wallhaven, ecosystems and repology, which have an open API
 
 ## Differences from SearXNG
 
@@ -146,6 +150,10 @@ Of the engines that SearXNG has switched off, these are missing:
 - `auto` uses the language of the browser and does not detect the language of the query.
 - Google News uses the RSS feed (no paging), Arch Linux Wiki the MediaWiki API.
 - Several engines read the current pages of websites that have changed since SearXNG's version: solidtorrents, tmdb, geizhals, ansa, niconico, naver videos, ollama, rubygems, reloado.
+- PeerTube searches the videos that peer.tube knows, because that server refuses SearXNG's request for the global index. These are few, so the language is ignored. SepiaSearch has the global index.
+- MetaCPAN uses the search of its website, because the server refuses SearXNG's request. Repology shows the 50 projects that are in the most repositories, the most common first. Ecosystems links to the package registries, 20 at most.
+- ReaderFunded and ecosystems have 6 seconds to answer instead of 3.
+- Woxikon has one result for each meaning of a word. SearXNG has one for each synonym.
 - Naver images, videos and news have no paging, and the image searches of Baidu, Quark and Yandex no time range. SearXNG offers both, but the results stay the same.
 - The web pages have the name and logo of this project. Music and video players are only on the web pages, the Mac window opens such results in the browser.
 - English interface only. No `settings.yml`, limiter, Tor, DOI rewriting, favicons, hostname rules or OpenMetrics.

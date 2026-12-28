@@ -158,6 +158,13 @@ let moreMediaEngines: [Engine] = [
         let tags = (row.first("./@class")?.raw ?? "").split(separator: " ").filter { $0.hasPrefix("category-") || $0.hasPrefix("tag-") }.map { $0.split(separator: "-").dropFirst().joined(separator: " ") }
         return imageResult(url: page, title: row.first(".//img/@alt")?.text ?? "", image: image, thumbnail: image, content: tags.joined(separator: ", "))
     }),
+    optional("wallhaven", "wh", ["images"], "https://wallhaven.cc/", paging: true, safesearch: true, fromJSON({
+        "https://wallhaven.cc/api/v1/search?q=\($0.q)&page=\($0.pageno)&purity=\($0.safesearch == 2 ? "100" : "110")"
+    }, headers: ["User-Agent": HTTPClient.honest], list: ["data"]) { item in
+        guard let url = item["url"].string else { return nil }
+        return imageResult(url: url, title: "Wallpaper \(item["id"].text)", image: item["path"].text, thumbnail: item["thumbs"]["small"].text, content: "\(item["category"].text) / \(item["purity"].text)",
+                           resolution: item["resolution"].text.replacing("x", with: " x "), filesize: item["file_size"].double.map(humanizeBytes) ?? "").with(date: item["created_at"].date)
+    }),
     optional("yandex images", "ydi", ["images"], "https://yandex.com/images/", paging: true, network: "yandex", Yandex.images),
 
     // MARK: Videos
@@ -248,6 +255,8 @@ let moreMediaEngines: [Engine] = [
                            thumbnail: "https://thumbnails.odycdn.com/optimize/s:390:0/quality:85/plain/" + item["thumbnail_url"].text, length: durationText(item["duration"].double))
             .with(date: item["release_time"].date, author: item["channel"].text)
     }),
+    optional("peertube", "ptb", ["videos"], "https://joinpeertube.org", paging: true, timeRange: true, safesearch: true, timeout: 6,
+             SepiaSearch.search("https://peer.tube", languages: false)), // it knows too few videos to leave out other languages
     optional("pixabay videos", "pixv", ["videos"], "https://pixabay.com", paging: true, timeRange: true, safesearch: true, network: "pixabay", Pixabay.search("videos")),
     optional("qwant videos", "qwv", ["videos", "web"], "https://www.qwant.com/", paging: true, safesearch: true, languages: true, network: "qwant", Qwant.search("videos", size: 10) { item in
         videoResult(url: item["url"].text, title: item["title"].text, content: joined(item["desc"].string, item["source"].string.map { "Source: " + $0 }, item["channel"].string.map { "Channel: " + $0 }, by: " // "),

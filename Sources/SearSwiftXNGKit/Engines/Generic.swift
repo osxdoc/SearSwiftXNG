@@ -129,7 +129,7 @@ func fromHTML(_ url: @escaping @Sendable (EngineRequest) -> String, headers: [St
 }
 
 /// SearXNG's xpath engine.
-func xpathSearch(_ url: @escaping @Sendable (EngineRequest) -> String, rows: String, link: String, title: String, content: String, thumbnail: String? = nil) -> EngineSearch {
+func xpathSearch(_ url: @escaping @Sendable (EngineRequest) -> String, rows: String, link: String, title: String, content: String, thumbnail: String? = nil, suggestion: String? = nil) -> EngineSearch {
     { request in
         let address = url(request)
         let doc = try await request.http.get(address).html()
@@ -138,7 +138,7 @@ func xpathSearch(_ url: @escaping @Sendable (EngineRequest) -> String, rows: Str
             var result = SearchResult(url: absolute(href, address), title: row.text(title), content: row.text(content))
             if let thumbnail, let image = row.first(thumbnail)?.raw { result.thumbnail = absolute(image, address) }
             return result.title.isEmpty ? nil : result
-        })
+        }, suggestions: suggestion.map { doc.nodes($0).map(\.text) } ?? [])
     }
 }
 

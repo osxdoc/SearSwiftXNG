@@ -25,6 +25,16 @@ struct MoreEngineTests {
     }
 
     static let json: [Case] = [
+        Case("keenable", "https://a.org/1", "Cat", #"{"results":[{"title":"Cat","url":"https://a.org/1","snippet":"- All **cats**","published_at":"2026-12-11T14:00:00Z"}]}"#) { $0.content == "All cats" && $0.publishedDate == parseDate("2026-12-11T14:00:00Z") && $0.publishedDate != nil },
+        Case("purili", "https://a.org/1", "Cat", #"{"results":[{"title":"Cat","url":"https://a.org/1","description":"Meow"}]}"#) { $0.content == "Meow" },
+        Case("readerfunded", "https://a.org/1", "Cat", #"{"results":[{"title":"Cat","url":"https://a.org/1","snippet":"Meow","published":"2026-08-10 07:52:10"}]}"#) { $0.publishedDate != nil && $0.metadata.contains("readerfunded.com") },
+        Case("wallhaven", "https://wallhaven.cc/w/a1", "Wallpaper a1", #"{"data":[{"id":"a1","url":"https://wallhaven.cc/w/a1","path":"https://w.wallhaven.cc/a1.jpg","thumbs":{"small":"https://th.wallhaven.cc/a1.jpg"},"resolution":"20x10","file_size":2048,"category":"general","purity":"sfw","created_at":"2026-12-28 13:16:28"}]}"#) { $0.imgSrc == "https://w.wallhaven.cc/a1.jpg" && $0.extra["resolution"]?.text == "20 x 10" && $0.extra["img_format"]?.text == "JPG" && $0.publishedDate != nil },
+        Case("ecosystems", "https://crates.io/crates/cat/", "cat (cargo)", #"[{"name":"cat","ecosystem":"cargo","registry_url":"https://crates.io/crates/cat/","homepage":null,"licenses":"MIT","downloads":61277065,"latest_release_number":"1.2","latest_release_published_at":"2026-10-15T11:42:09.204413Z"}]"#) { $0.extra["version"]?.text == "1.2" && $0.extra["license_name"]?.text == "MIT" && $0.publishedDate != nil },
+        Case("metacpan", "https://metacpan.org/pod/Cat::Dog", "Cat::Dog", #"{"results":[{"hits":[{"documentation":"Cat::Dog","abstract":"Pets","author":"ME","date":"2014-05-05T10:32:37"}]}]}"#) { $0.content == "Pets" && $0.publishedDate != nil },
+        Case("repology", "https://repology.org/project/cat/versions", "cat", #"{"a":[{"repo":"x","version":"9","status":"newest"}],"cat":[{"repo":"x","version":"1","status":"outdated","summary":"Pet","licenses":["MIT"]},{"repo":"y","version":"2","status":"newest","summary":"Pet"},{"repo":"z","version":"1","summary":"Other"}]}"#) { $0.content == "Pet" && $0.extra["version"]?.text == "2" && $0.extra["license_name"]?.text == "MIT" && $0.extra["tags"]?.texts == ["x", "y", "z"] },
+        Case("peertube", "https://a.tube/videos/watch/1", "Cat", #"{"data":[{"url":"https://a.tube/videos/watch/1","name":"Cat","embedPath":"/videos/embed/1","thumbnailPath":"/1.jpg","duration":61,"channel":{"displayName":"C","name":"c","host":"a.tube"}}]}"#) { $0.iframeSrc == "https://peer.tube/videos/embed/1" && $0.thumbnail == "https://peer.tube/1.jpg" && $0.metadata == "C | c@a.tube" },
+        Case("gitea.com", "https://gitea.com/a/cat", "a/cat", #"{"data":[{"html_url":"https://gitea.com/a/cat","full_name":"a/cat","name":"cat","language":"C++","description":"Meow","avatar_url":"","owner":{"username":"a","avatar_url":"https://gitea.com/avatars/1"},"stars_count":3}]}"#) { $0.content == "C++ / Meow" && $0.thumbnail == "https://gitea.com/avatars/1" && $0.extra["package_name"]?.text == "cat" },
+        Case("crowdview", "https://a.org/1", "All cats", #"{"results":[{"title":"All <b>cats</b>","link":"https://a.org/1","snippet":"A &amp; B"}]}"#) { $0.content == "A & B" },
         Case("9gag", "https://9gag.com/gag/1", "Cat", #"{"data":{"posts":[{"type":"Photo","url":"http://9gag.com/gag/1","title":"Cat","creationTs":1700000000,"images":{"image700":{"url":"https://i.org/7.jpg","height":900},"imageFbThumbnail":{"url":"https://i.org/t.jpg"}}},{"type":"Article","url":"https://x.org"}],"tags":[{"key":"cats"}]}}"#) { $0.imgSrc == "https://i.org/7.jpg" && $0.extra["thumbnail_src"]?.text == "https://i.org/t.jpg" && $0.publishedDate == Date(timeIntervalSince1970: 1_700_000_000) },
         Case("baidu images", "http://p.org/", "Cat's", #"{"antiFlag":0,"data":[{"fromPageTitle":"<b>Cat</b>\'s","thumbURL":"https://i.org/t.jpg","width":8,"height":6,"replaceUrl":[{"FromURL":"http://p.org/","ObjURL":"http://i.org/b.jpg"}]},{}]}"#) { $0.imgSrc == "http://i.org/b.jpg" },
         Case("naver images", "https://p.org/", "Cat", "<script>var imageSearchTabData = {\n\tsa: {\n\t  items:  null\n\t},\n\tcontent: {\n\t  url: \"https:\\/\\/x\",\n\t  items: [{\"link\":\"https://p.org/\",\"title\":\"<b>Cat</b>\",\"originalUrl\":\"https://i.org/o.jpg\",\"thumb\":\"https://i.org/t.jpg\",\"orgWidth\":\"8\",\"orgHeight\":\"6\"}]\n\t}\n};</script>") { $0.imgSrc == "https://i.org/o.jpg" && $0.extra["thumbnail_src"]?.text == "https://i.org/t.jpg" },
@@ -54,6 +64,7 @@ struct MoreEngineTests {
     ]
 
     static let html: [Case] = [
+        Case("fastbot", "https://a.org/", "Cat", "<section class='organic-results'><div class='result-item mb-6'><a href='https://a.org/' class='domain'>a.org</a><a href='https://a.org/'>Cat</a><div class='snippet text-sm'>Meow</div><div class='sitelinks'><a href='https://a.org/x'>X</a></div></div></section>") { $0.content == "Meow" },
         Case("imgur", "https://imgur.com/gallery/1", "Cat", "<div class='cards'><div class='post'><a href='/gallery/1'><img alt='Cat' src='//i.imgur.com/abcdefgb.jpg'></a></div></div>") { $0.imgSrc == "https://i.imgur.com/abcdefg.jpg" && $0.extra["thumbnail_src"]?.text == "https://i.imgur.com/abcdefgb.jpg" },
         Case("uxwing", "https://uxwing.com/home/", "Home", "<article id='post-1' class='post category-user-interface tag-home'><a href='https://uxwing.com/home/'><img src='https://uxwing.com/h.svg' alt='Home'></a></article>") { $0.content == "user interface, home" },
         Case("yandex images", "https://p.org/", "Cat", #"<div data-state='{"initialState":{"serpList":{"items":{"keys":["a"],"entities":{"a":{"image":"//i.org/t","viewerData":{"dups":[{"url":"https://i.org/s.jpg","w":1,"h":1},{"url":"https://i.org/b.jpg","w":9,"h":9}],"snippet":{"url":"https://p.org/","title":"Cat"}}}}}}}}'></div>"#) { $0.imgSrc == "https://i.org/b.jpg" && $0.extra["thumbnail_src"]?.text == "https://i.org/t" },
@@ -106,6 +117,37 @@ struct MoreEngineTests {
             }
             _ = try? await engine.search(request)
         }
+    }
+
+    @Test func onlySepiaSearchFiltersLanguages() async throws {
+        for (name, filters) in [("sepiasearch", true), ("peertube", false)] {
+            var request = Self.request(answer: "{}") { #expect($0.url?.absoluteString.contains("=de") == filters, "\($0)") }
+            request.locale = "de"
+            _ = try await EngineRegistry.byName[name]!.search(request)
+        }
+    }
+
+    @Test func wallhavenHidesSketchyPicturesWhenStrict() async throws {
+        for (level, purity) in [(0, "110"), (1, "110"), (2, "100")] {
+            var request = Self.request(answer: "{}") { #expect($0.url?.absoluteString.contains("purity=" + purity) == true, "\($0)") }
+            request.safesearch = level
+            _ = try await EngineRegistry.byName["wallhaven"]!.search(request)
+        }
+    }
+
+    @Test func fastbotSuggestions() async throws {
+        let page = "<section class='related-searches mb-4'><a href='/search?q=x'><span>Cat food</span> <span>🔍</span></a></section>"
+        #expect(try await EngineRegistry.byName["fastbot"]!.search(Self.request(answer: page, type: "text/html")).suggestions == ["Cat food"])
+    }
+
+    @Test func synonymsStayWithTheirMeaning() async throws {
+        let group = { (id: Int, heading: String, meaning: String, words: String) in
+            "<li class='synonyms-list-item clear-content'><div class='synonyms-list-group\(heading)'>Bedeutung: <b>\(meaning)</b></div><div class='synonyms-list-content' id='g\(id)'><div class='upper-synonyms'><i>schnell</i>\(words)</div></div></li>"
+        }
+        let page = "<ul>" + group(1, " first", "schnell", "<a href='/a'>knapp</a> <a href='/b'>fix</a>") + group(2, "", "bald", "<a href='/c'>kaum</a>") + "</ul>"
+        let results = try await EngineRegistry.byName["woxikon.de synonyme"]!.search(Self.request("schön", answer: page, type: "text/html")).results
+        #expect(results.map(\.title) == ["Bedeutung: schnell", "Bedeutung: bald"] && results.map(\.content) == ["knapp, fix", "kaum"])
+        #expect(results.map(\.url) == ["https://synonyme.woxikon.de/synonyme/sch%C3%B6n.php#g1", "https://synonyme.woxikon.de/synonyme/sch%C3%B6n.php#g2"])
     }
 
     @Test func instantAnswers() async throws {

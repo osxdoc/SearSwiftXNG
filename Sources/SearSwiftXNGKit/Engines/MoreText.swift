@@ -5,8 +5,19 @@ let moreTextEngines: [Engine] = [
     // MARK: Web
     optional("abcnyheter", "abc", ["general"], "https://abcnyheter.no", paging: true, xpathSearch({ "https://startsiden.abcnyheter.no/sok/?q=\($0.q)&page=\($0.pageno)" },
         rows: "//ul[contains(@class, 'results__list')]/li[contains(@class, 'result')]", link: "./a/@href", title: "./a/h3", content: "./div")),
+    optional("crowdview", "cv", ["general"], "https://crowdview.ai/",
+             jsonSearch(url: { query, _ in "https://crowdview-next-js.onrender.com/api/search-v3?query=\(query)" }, results: "results", link: "link", title: "title", content: "snippet")),
     optional("encyclosearch", "es", ["general"], "https://encyclosearch.org", paging: true,
              jsonSearch(url: { "https://encyclosearch.org/encyclosphere/search?q=\($0)&page=\($1)&resultsPerPage=15" }, results: "Results", link: "SourceURL", title: "Title", content: "Description")),
+    optional("fastbot", "fa", ["general"], "https://fastbot.de", xpathSearch({ "https://fastbot.de/search?q=\($0.q)" },
+        rows: "//section[contains(@class, 'organic-results')]/div[contains(@class, 'result-item')]", link: "(./a/@href)[last()]", title: "(./a)[last()]",
+        content: "./div[contains(@class, 'snippet')]", suggestion: "//section[contains(@class, 'related-searches')]//a/span[1]")),
+    optional("keenable", "keen", ["general"], "https://keenable.ai", fromJSON({ _ in "https://api.keenable.ai/v1/search/public" }, headers: ["X-Keenable-Title": HTTPClient.honest], body: {
+        ["query": .string($0.query), "mode": "pro", "snippet_max_length": 300]
+    }, list: ["results"]) { item in
+        guard let url = item["url"].string else { return nil }
+        return SearchResult(url: url, title: item["title"].text, content: markdownToText(item["snippet"].text)).with(date: item["published_at"].date)
+    }),
     optional("mwmbl", "mwm", ["general"], "https://mwmbl.org", fromJSON({ "https://api.mwmbl.org/api/v1/search/?s=\($0.q)" }, headers: ["User-Agent": HTTPClient.honest]) { item in
         let text = { (key: String) in item[key].array.map { $0["value"].text }.joined() }
         let title = text("title")
@@ -19,7 +30,20 @@ let moreTextEngines: [Engine] = [
         return title.isEmpty ? nil : SearchResult(url: url, title: title, content: row.text(".//span[contains(@class, 'sds-comps-text-type-body1')]"))
             .with(thumbnail: row.first(".//div[contains(@class, 'sds-comps-image') and not(contains(@class, 'sds-comps-image-circle'))]/img/@src")?.raw ?? "")
     }),
+    optional("purili", "pur", ["general"], "https://puri.li", paging: true, fromJSON({ "https://puri.li/api/search?q=\($0.q)&page=\($0.pageno)" }, headers: ["User-Agent": HTTPClient.honest], list: ["results"]) { item in
+        item["url"].string.map { SearchResult(url: $0, title: item["title"].text, content: item["description"].text) }
+    }),
     optional("quark", "qk", ["general"], "https://quark.sm.cn/", paging: true, timeRange: true, network: "quark", Quark.search),
+    optional("readerfunded", "rfd", ["general", "web"], "https://readerfunded.com", timeRange: true, languages: true, timeout: 6) { request in
+        let args = formEncode(["q": request.query, "top": "20", "lang": request.language, "t": request.timeRange])
+        let json = try await request.http.get("https://readerfunded.com/api/search?" + args, headers: ["User-Agent": HTTPClient.honest]).json()
+        if json["timed_out"].isTrue { throw EngineError.timeout }
+        return EngineOutput(results: json["results"].array.compactMap { item in
+            guard let url = item["url"].string else { return nil }
+            // the API is free for everyone who names the source with the results
+            return SearchResult(url: url, title: item["title"].string ?? url, content: item["snippet"].text).with(date: item["published"].date, metadata: "Results from ReaderFunded (readerfunded.com)")
+        }, suggestions: json["did_you_mean"].string.map { [$0] } ?? [])
+    },
     optional("reloado", "rel", ["general"], "https://reloado.com", paging: true, xpathSearch({ "https://reloado.com/search?q=\($0.q)&page=\($0.pageno)" }, rows: "//div[contains(@class, 'result-item')]",
         link: ".//*[contains(@class, 'result-title')]/a/@href", title: ".//*[contains(@class, 'result-title')]/a", content: ".//div[contains(@class, 'result-excerpt')]")),
     optional("seznam", "szn", ["general", "web"], "https://www.seznam.cz/") { request in
@@ -108,6 +132,16 @@ let moreTextEngines: [Engine] = [
         row.first("./@href").map { SearchResult(url: "https://emojipedia.org" + $0.raw, title: row.text) }
     }),
     optional("jisho", "js", ["dictionaries"], "https://jisho.org", Jisho.search),
+    // one result per meaning, SearXNG has one per synonym and mixes up the meanings
+    optional("woxikon.de synonyme", "woxi", ["dictionaries"], "https://www.woxikon.de/", timeout: 5) { request in
+        let page = "https://synonyme.woxikon.de/synonyme/\(request.q).php"
+        let doc = try await request.http.get(page, allow: [404]).html()
+        return EngineOutput(results: doc.nodes("//li[contains(@class, 'synonyms-list-item')]").compactMap { row in
+            guard let group = row.first(".//div[@class='synonyms-list-content']/@id")?.raw else { return nil }
+            let words = row.nodes(".//div[@class='upper-synonyms']/a").map(\.text)
+            return words.isEmpty ? nil : SearchResult(url: "\(page)#\(group)", title: row.text(".//div[contains(@class, 'synonyms-list-group')]"), content: words.joined(separator: ", "))
+        })
+    },
     optional("openlibrary", "ol", ["general", "books"], "https://openlibrary.org", paging: true, timeout: 10, fromJSON({
         "https://openlibrary.org/search.json?q=\($0.q)&page=\($0.pageno)&limit=10&fields=key,title,author_name,first_publish_year,first_sentence,isbn,subject,place,lending_identifier_s,cover_i"
     }, headers: ["User-Agent": HTTPClient.honest], list: ["docs"]) { item in
@@ -200,10 +234,26 @@ let moreTextEngines: [Engine] = [
     optional("discuss.python", "dpy", ["it", "q&a"], "https://discuss.python.org", paging: true, timeRange: true, discourse("https://discuss.python.org")),
     optional("caddy.community", "caddy", ["it", "q&a"], "https://caddy.community", paging: true, timeRange: true, discourse("https://caddy.community")),
     optional("pi-hole.community", "pi", ["it", "q&a"], "https://discourse.pi-hole.net", paging: true, timeRange: true, discourse("https://discourse.pi-hole.net")),
+    // finds exact names only. It has the package of every registry, which can be several MB without the limit
+    optional("ecosystems", "ecosys", ["packages", "it"], "https://ecosyste.ms/", timeout: 6, fromJSON({ "https://packages.ecosyste.ms/api/v1/packages/lookup?name=\($0.q)&per_page=20" },
+        headers: ["User-Agent": HTTPClient.honest]) { item in
+        guard let url = item["registry_url"].string ?? item["homepage"].string ?? item["repository_url"].string else { return nil }
+        return packageResult(url: url, title: "\(item["name"].text) (\(item["ecosystem"].text))", content: item["description"].text, name: item["name"].text, version: item["latest_release_number"].text,
+                             popularity: item["downloads"].double.map { humanizeNumber($0) + " downloads" } ?? "", license: item["licenses"].text, homepage: item["homepage"].text,
+                             source: item["repository_url"].text, date: item["latest_release_published_at"].date)
+    }),
     optional("fdroid", "fd", ["it", "apps"], "https://f-droid.org/", paging: true, fromHTML({ "https://search.f-droid.org/?q=\($0.q)&page=\($0.pageno)&lang=" }, rows: "//a[@class='package-header']") { row in
         guard let url = row.first("./@href")?.raw else { return nil }
         return SearchResult(url: url, title: row.text("./div/h4[@class='package-name']"), content: joined(row.text("./div/div/span[@class='package-summary']"), row.text("./div/div/span[@class='package-license']"), by: " - "))
             .with(thumbnail: row.first("./img[@class='package-icon']/@src").map { absolute($0.raw, "https://search.f-droid.org") } ?? "")
+    }),
+    optional("gitea.com", "gitea", ["it", "repos"], "https://gitea.com", paging: true, fromJSON({
+        "https://gitea.com/api/v1/repos/search?q=\($0.q)&limit=10&sort=updated&order=desc&page=\($0.pageno)"
+    }, list: ["data"]) { item in
+        guard let url = item["html_url"].string else { return nil }
+        return packageResult(url: url, title: item["full_name"].text, content: joined(item["language"].string, item["description"].string, by: " / "), name: item["name"].text,
+                             maintainer: item["owner"]["username"].text, tags: item["topics"].texts, popularity: item["stars_count"].text, homepage: item["website"].text,
+                             source: item["clone_url"].text, thumbnail: item["avatar_url"].text.nonEmpty ?? item["owner"]["avatar_url"].text, date: item["updated_at"].date ?? item["created_at"].date)
     }),
     optional("gitlab", "gl", ["it", "repos"], "https://gitlab.com", paging: true, fromJSON({ "https://gitlab.com/api/v4/projects?search=\($0.q)&page=\($0.pageno)" }) { item in
         packageResult(url: item["web_url"].text, title: item["name"].text, content: item["description"].text, maintainer: item["namespace"]["name"].text, tags: item["tag_list"].texts,
@@ -242,6 +292,11 @@ let moreTextEngines: [Engine] = [
         guard let href = row.first("./@href")?.raw else { return nil }
         return packageResult(url: absolute(href, "https://lib.rs"), title: row.text("./div[@class='h']/h4"), content: row.text("./div[@class='h']/p"), version: row.text("./div[@class='meta']/span[contains(@class, 'version')]"),
                              tags: row.nodes("./div[@class='meta']/span[contains(@class, 'k')]/text()").map(\.text), popularity: row.text("./div[@class='meta']/span[@class='downloads']"))
+    }),
+    optional("metacpan", "cpan", ["it", "packages"], "https://metacpan.org/", paging: true, fromJSON({ "https://fastapi.metacpan.org/v1/search/web?q=\($0.q)&size=20&page=\($0.pageno)" },
+        headers: ["User-Agent": HTTPClient.honest], list: ["results"]) { item in
+        let module = item["hits"][0]
+        return module["documentation"].string.map { SearchResult(url: "https://metacpan.org/pod/" + $0, title: $0, content: module["abstract"].text).with(date: module["date"].date, author: module["author"].text) }
     }),
     optional("microsoft learn", "msl", ["it"], "https://learn.microsoft.com", paging: true, languages: true, fromJSON({
         "https://learn.microsoft.com/api/search?search=\($0.q)&locale=\($0.locale == "all" ? "en-us" : $0.locale)&%24top=10&%24skip=\($0.offset(10))&expandScope=true&partnerId=LearnSite"
@@ -289,6 +344,7 @@ let moreTextEngines: [Engine] = [
     }),
     optional("pub.dev", "pd", ["packages", "it"], "https://pub.dev/", paging: true, xpathSearch({ "https://pub.dev/packages?q=\($0.q)&page=\($0.pageno)" }, rows: "//div[contains(@class, 'packages-item')]",
         link: "./div/h3/a/@href", title: "./div/h3/a", content: "./div/div/div[contains(@class, 'packages-description')]/span")),
+    optional("repology", "rep", ["packages", "it"], "https://repology.org", Repology.search),
     optional("rubygems", "rbg", ["it", "packages"], "https://rubygems.org/", paging: true, fromHTML({ "https://rubygems.org/search?page=\($0.pageno)&query=\($0.q)" }, rows: "//a[.//h2[@data-testid='rubygem-name']]") { row in
         guard let href = row.first("./@href")?.raw else { return nil }
         return packageResult(url: absolute(href, "https://rubygems.org"), title: row.text(".//h2"), content: row.text(".//p"), version: row.text(".//code"), popularity: row.text(".//span[starts-with(@title, 'Total downloads')]"))
@@ -516,5 +572,26 @@ enum SolidTorrents {
             result.metadata = row.first(".//div[contains(@class, 'torrent-result-meta')][1]/span[1]/span")?.text ?? ""
             return result
         })
+    }
+}
+
+enum Repology {
+    static let search: EngineSearch = { request in
+        parse(try await request.http.get("https://repology.org/api/v1/projects/?search=\(request.q)", headers: ["User-Agent": HTTPClient.honest]).json())
+    }
+
+    /// Up to 200 projects in no useful order, so the ones in the most repositories come first.
+    static func parse(_ json: JSON) -> EngineOutput {
+        let projects = json.object.map { (name: $0.key, packages: $0.value.array) }.sorted { ($1.packages.count, $0.name) < ($0.packages.count, $1.name) }
+        return EngineOutput(results: projects.prefix(50).map { name, packages in
+            let newest = packages.first { $0["status"].text == "newest" }?["version"].string
+            return packageResult(url: "https://repology.org/project/\(name.percentEncoded)/versions", title: name, content: mostCommon(packages.compactMap { $0["summary"].string }),
+                                 name: mostCommon(packages.compactMap { $0["visiblename"].string }), version: newest ?? mostCommon(packages.compactMap { $0["version"].string }),
+                                 tags: Set(packages.map { $0["repo"].text }).sorted(), license: mostCommon(packages.flatMap { $0["licenses"].texts }))
+        })
+    }
+
+    private static func mostCommon(_ values: [String]) -> String {
+        Dictionary(grouping: values) { $0 }.max { ($0.value.count, $1.key) < ($1.value.count, $0.key) }?.key ?? ""
     }
 }
