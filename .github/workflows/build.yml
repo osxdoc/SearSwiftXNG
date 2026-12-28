@@ -11,15 +11,21 @@ permissions:
   contents: read
 
 jobs:
-  # one job, because GitHub has few of these Macs and may not find a second one
+  # Intel, because GitHub often has no free Mac with Apple silicon: https://github.com/actions/runner-images/issues/15291
+  # The app is built for both.
   app:
     if: github.ref_type != 'tag'
-    runs-on: xcode-27
+    runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - run: swift test
-      - run: brew install --quiet xcodegen
+      - name: Get XcodeGen
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
       - name: Build the app for Apple silicon and Intel
         working-directory: App
         run: |

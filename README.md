@@ -27,7 +27,7 @@ GitHub builds the app from every change on `main` as well: open the newest run u
 
 ## Build the app
 
-Needs macOS 26, Xcode 27 and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+Needs macOS 26, Xcode 26.6 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 ```bash
 git clone https://github.com/osxdoc/SearSwiftXNG.git
