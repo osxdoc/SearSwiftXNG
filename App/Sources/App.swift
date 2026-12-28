@@ -14,6 +14,7 @@ struct SearSwiftXNGApp: App {
         }
         .defaultSize(width: 1400, height: 900)
         .commands {
+            CommandGroup(replacing: .appSettings) { SettingsButton().environment(service) }
             CommandGroup(replacing: .newItem) {
                 Button("Open in Browser") { if let url = service.url { NSWorkspace.shared.open(url) } }.keyboardShortcut("b", modifiers: [.command, .shift]).disabled(service.url == nil)
                 Button("Copy Server Address") {
@@ -29,7 +30,6 @@ struct SearSwiftXNGApp: App {
                 Divider()
             }
         }
-        Settings { SettingsView().environment(service) }
     }
 }
 
@@ -48,7 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 /// The running server and the web view that shows it.
 @MainActor @Observable
-final class Service: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+final class Service: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandlerWithReply {
     static let shared = Service()
     static let defaultPort = 8888
 
@@ -56,12 +56,19 @@ final class Service: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
     private(set) var error: String?
     @ObservationIgnored private var server: SearchServer?
     @ObservationIgnored private(set) lazy var web: WKWebView = {
-        let view = WKWebView()
+        // Scripts of the page can not reach the handler, it exists only in this world
+        let config = WKWebViewConfiguration(), world = WKContentWorld.world(name: "app")
+        config.userContentController.addUserScript(WKUserScript(source: Self.serverTab, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: world))
+        config.userContentController.addScriptMessageHandler(self, contentWorld: world, name: "server")
+        let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = self
         view.uiDelegate = self
         view.allowsBackForwardNavigationGestures = true
         return view
     }()
+
+    /// Server settings to apply when the page has saved the others
+    @ObservationIgnored private var pending: (port: Int, network: Bool)?
 
     var port: Int { UserDefaults.standard.object(forKey: "port") as? Int ?? Self.defaultPort }
     /// Whether other devices may use the server.
@@ -94,6 +101,54 @@ final class Service: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
     }
 
     func showStartPage() { if let url { web.load(URLRequest(url: url)) } }
+
+    func showPreferences() { if let url { web.load(URLRequest(url: url.appending(path: "preferences"))) } }
+
+    static func isValid(port: Int) -> Bool { (1024...65535).contains(port) }
+
+    /// Adds the settings of the server to the Preferences page, only in this window. Browsers must not be able to change them.
+    private static let serverTab = """
+    (async () => {
+      const form = document.querySelector('#main_preferences #search_form'), tabs = form?.querySelector('.tabs');
+      if (!tabs || location.pathname !== '/preferences') return;
+      const server = webkit.messageHandlers.server, now = await server.postMessage(null);
+      tabs.insertAdjacentHTML('beforeend', `
+        <input type="radio" name="maintab" id="tab-server"><label id="tab-label-server" for="tab-server" role="tab" aria-controls="tab-content-server">Server</label>
+        <section id="tab-content-server" role="tabpanel" aria-hidden="false">
+          <fieldset><legend id="pref_port">Port</legend><div class="value"><input type="text" inputmode="numeric" id="server-port" aria-labelledby="pref_port" aria-describedby="server-port-help"></div>
+            <div class="description" id="server-port-help">The server is running at <span id="server-url"></span>. Use a port from 1024 to 65535.</div></fieldset>
+          <fieldset><legend id="pref_network">Allow access from other devices</legend><div class="value"><input type="checkbox" id="server-network" class="checkbox-onoff" aria-labelledby="pref_network"></div>
+            <div class="description">Everyone in your network can then search through this Mac. There is no password, so leave this off in networks you do not trust.<span id="server-address"></span></div></fieldset>
+          <p class="small_font">Port and access are stored in the app, not in cookies, and only this window shows them. Saving a change restarts the server.</p>
+        </section>`);
+      const port = document.getElementById('server-port'), network = document.getElementById('server-network');
+      port.value = now.port; network.checked = now.network;
+      document.getElementById('server-url').textContent = location.origin;
+      if (now.address) document.getElementById('server-address').textContent = ' Other devices reach it at ' + now.address;
+      form.addEventListener('submit', event => {
+        const value = Number(port.value);
+        if (!Number.isInteger(value) || value < 1024 || value > 65535) {
+          event.preventDefault();
+          document.getElementById('tab-server').checked = true;
+          port.focus();
+        } else if (value !== now.port || network.checked !== now.network) {
+          server.postMessage({port: value, network: network.checked});
+        }
+      });
+    })();
+    """
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
+        guard message.frameInfo.isMainFrame, isOurs(message.frameInfo.request.url) else { return (nil, "not allowed") }
+        if let new = message.body as? [String: Any], let port = new["port"] as? Int, let network = new["network"] as? Bool, Self.isValid(port: port) { pending = (port, network) }
+        return (["port": port, "network": network, "address": networkAddress ?? ""] as [String: Any], nil)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard let new = pending else { return }
+        pending = nil
+        Task { await restart(port: new.port, network: new.network) }
+    }
 
     private func isOurs(_ target: URL?) -> Bool { target?.host() == url?.host() && target?.port == url?.port }
 
@@ -139,6 +194,19 @@ final class Service: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDel
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
 }
 
+/// All settings are on the Preferences page.
+private struct SettingsButton: View {
+    @Environment(Service.self) private var service
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("Settings…") {
+            openWindow(id: "main")
+            service.showPreferences()
+        }.keyboardShortcut(",")
+    }
+}
+
 private struct ContentView: View {
     @Environment(Service.self) private var service
 
@@ -149,8 +217,7 @@ private struct ContentView: View {
             } description: {
                 Text(error).textSelection(.enabled)
             } actions: {
-                Button("Try Again") { Task { await service.start() } }
-                SettingsLink { Text("Change Port…") }
+                PortForm()
             }
         } else if service.url == nil {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -159,39 +226,23 @@ private struct ContentView: View {
         }
     }
 
+    /// Without a server there is no Preferences page
+    private struct PortForm: View {
+        @Environment(Service.self) private var service
+        @State private var port = Service.shared.port
+
+        var body: some View {
+            HStack {
+                TextField("Port", value: $port, format: .number.grouping(.never)).frame(width: 80)
+                Button("Try Again") { Task { await service.restart(port: port, network: service.network) } }
+                    .keyboardShortcut(.defaultAction).disabled(!Service.isValid(port: port))
+            }
+        }
+    }
+
     private struct WebView: NSViewRepresentable {
         let view: WKWebView
         func makeNSView(context: Context) -> WKWebView { view }
         func updateNSView(_ view: WKWebView, context: Context) {}
-    }
-}
-
-private struct SettingsView: View {
-    @Environment(Service.self) private var service
-    @State private var port = Service.shared.port
-    @State private var network = Service.shared.network
-
-    var body: some View {
-        Form {
-            TextField("Port:", value: $port, format: .number.grouping(.never)).frame(width: 160)
-            Toggle("Allow access from other devices", isOn: $network)
-            Text("Everyone in your network can then search through this Mac. There is no password, so leave this off in networks you do not trust.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Button("Apply") { Task { await service.restart(port: port, network: network) } }
-                .keyboardShortcut(.defaultAction)
-                .disabled(!(1024...65535).contains(port) || (port == service.port && network == service.network && service.error == nil))
-            Group {
-                if let url = service.url {
-                    Text("Server is running at \(url.absoluteString)")
-                    if let address = service.networkAddress { Text("Other devices: \(address)").textSelection(.enabled) }
-                } else {
-                    Text("Server is not running")
-                }
-            }
-            .foregroundStyle(.secondary)
-            Text("Search settings are on the Preferences page.").font(.callout).foregroundStyle(.secondary)
-        }
-        .padding(20)
-        .frame(width: 420)
     }
 }

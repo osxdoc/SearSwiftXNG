@@ -67,8 +67,8 @@ webPage.load(URLRequest(url: server.url))
 
 ## Use the app
 
-- The server runs as long as the app runs, also with the window closed. Change the port in the app's settings (⌘,).
-- **Other devices:** switch on "Allow access from other devices" in the settings. The server then listens on `0.0.0.0` and answers to `http://<name of the Mac>.local:8888` and its IP address. As in SearXNG there is no password and no encryption, so leave it off in networks you do not trust, and do not open it to the internet. Behind a reverse proxy, let the proxy send `127.0.0.1:8888` as `Host`.
+- The server runs as long as the app runs, also with the window closed. All settings are on the Preferences page, which ⌘, opens too. In the app's window it has a "Server" tab for the port and access from other devices. Browsers do not get this tab, so nobody can change it from outside.
+- **Other devices:** switch on "Allow access from other devices" in the "Server" tab. The server then listens on `0.0.0.0` and answers to `http://<name of the Mac>.local:8888` and its IP address. As in SearXNG there is no password and no encryption, so leave it off in networks you do not trust, and do not open it to the internet. Behind a reverse proxy, let the proxy send `127.0.0.1:8888` as `Host`.
 - **Docker** containers on the same Mac reach it at `http://host.docker.internal:8888`, also with this setting off.
 - Search syntax: `!wp paris`, `!images cats`, `:fr query`, `!!g query` (external bang), `!! query` (first result), `<3 query` (timeout).
 - API: `curl 'http://127.0.0.1:8888/search?q=searxng&format=json'`, also `csv` and `rss`. Parameters as in [SearXNG's search API](https://docs.searxng.org/dev/search_api.html).
