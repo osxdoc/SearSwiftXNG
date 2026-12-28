@@ -98,3 +98,116 @@ func torrentResult(url: String, title: String, magnet: String, seed: String, lee
     result.extra = ["magnetlink": .string(magnet), "seed": .string(seed), "leech": .string(leech), "filesize": .string(filesize)]
     return result
 }
+
+// MARK: - Building blocks for small engines
+
+typealias EngineSearch = @Sendable (EngineRequest) async throws -> EngineOutput
+
+/// An engine that is off until the user switches it on, like most of SearXNG's.
+func optional(_ name: String, _ shortcut: String, _ categories: [String], _ website: String, paging: Bool = false, timeRange: Bool = false, safesearch: Bool = false,
+              languages: Bool = false, timeout: Double = 3, weight: Double = 1, network: String? = nil, _ search: @escaping EngineSearch) -> Engine {
+    Engine(name: name, shortcut: shortcut, categories: categories, website: website, paging: paging, timeRange: timeRange, safesearch: safesearch, languages: languages,
+           timeout: timeout, weight: weight, disabled: true, network: network, search: search)
+}
+
+/// Asks a JSON API, `list` is the path to the array of results.
+func fromJSON(_ url: @escaping @Sendable (EngineRequest) -> String, headers: [String: String] = [:], body: (@Sendable (EngineRequest) -> JSON)? = nil, allow: Set<Int> = [],
+              list: [String] = [], _ make: @escaping @Sendable (JSON) -> SearchResult?) -> EngineSearch {
+    { request in
+        let json = try await request.http.get(url(request), headers: headers, json: body?(request), allow: allow).json()
+        return EngineOutput(results: list.reduce(json) { $0[$1] }.array.compactMap(make))
+    }
+}
+
+/// Reads a web page, `rows` finds the results.
+func fromHTML(_ url: @escaping @Sendable (EngineRequest) -> String, headers: [String: String] = [:], allow: Set<Int> = [], rows: String,
+              _ make: @escaping @Sendable (HTMLDocument.Node) -> SearchResult?) -> EngineSearch {
+    { request in
+        let doc = try await request.http.get(url(request), headers: headers, allow: allow).html()
+        return EngineOutput(results: doc.nodes(rows).compactMap(make))
+    }
+}
+
+/// SearXNG's xpath engine.
+func xpathSearch(_ url: @escaping @Sendable (EngineRequest) -> String, rows: String, link: String, title: String, content: String, thumbnail: String? = nil) -> EngineSearch {
+    { request in
+        let address = url(request)
+        let doc = try await request.http.get(address).html()
+        return EngineOutput(results: doc.nodes(rows).compactMap { row in
+            guard let href = row.first(link)?.raw else { return nil }
+            var result = SearchResult(url: absolute(href, address), title: row.text(title), content: row.text(content))
+            if let thumbnail, let image = row.first(thumbnail)?.raw { result.thumbnail = absolute(image, address) }
+            return result.title.isEmpty ? nil : result
+        })
+    }
+}
+
+/// Resolves a link relative to the page it was found on.
+func absolute(_ link: String, _ page: String) -> String {
+    let link = link.trimmingCharacters(in: .whitespacesAndNewlines), parsed = ParsedURL(link), base = ParsedURL(page)
+    if !parsed.scheme.isEmpty || link.isEmpty { return link }
+    if link.hasPrefix("//") { return base.scheme + ":" + link }
+    return base.scheme + "://" + base.netloc + (link.hasPrefix("/") ? "" : "/") + link
+}
+
+/// The first balanced JSON array or object after a marker, for data in scripts that are not JSON as a whole.
+func embeddedJSON(in text: String, after marker: String) -> JSON? {
+    guard let start = marker.isEmpty ? text.startIndex : text.range(of: marker)?.upperBound, let open = text[start...].firstIndex(where: { $0 == "{" || $0 == "[" }) else { return nil }
+    let bytes = text.utf8
+    var depth = 0, quoted = false, escaped = false, end: String.Index?
+    for i in bytes[open...].indices {
+        let c = bytes[i]
+        if escaped { escaped = false; continue }
+        if quoted { if c == UInt8(ascii: "\\") { escaped = true } else if c == UInt8(ascii: "\"") { quoted = false }; continue }
+        switch c {
+        case UInt8(ascii: "\""): quoted = true
+        case UInt8(ascii: "{"), UInt8(ascii: "["): depth += 1
+        case UInt8(ascii: "}"), UInt8(ascii: "]"): depth -= 1; if depth == 0 { end = i }
+        default: break
+        }
+        if end != nil { break }
+    }
+    return end.flatMap { JSON(text: text[open...$0]) }
+}
+
+func packageResult(url: String, title: String, content: String = "", name: String? = nil, version: String = "", maintainer: String = "", tags: [String] = [], popularity: String = "",
+                   license: String = "", homepage: String = "", source: String = "", thumbnail: String = "", date: Date? = nil) -> SearchResult {
+    var result = SearchResult(url: url, title: title, content: content, template: "packages.html")
+    result.thumbnail = thumbnail
+    result.publishedDate = date
+    result.extra = [
+        "package_name": .string(name ?? title), "version": .string(version), "maintainer": .string(maintainer), "tags": .strings(tags.filter { !$0.isEmpty }),
+        "popularity": .string(popularity), "license_name": .string(license), "homepage": .string(homepage), "source_code_url": .string(source),
+    ]
+    return result
+}
+
+extension SearchResult {
+    /// Sets optional fields in one expression.
+    func with(thumbnail: String = "", date: Date? = nil, metadata: String = "", author: String = "", views: String = "", iframe: String = "") -> SearchResult {
+        var copy = self
+        if !thumbnail.isEmpty { copy.thumbnail = thumbnail }
+        if let date { copy.publishedDate = date }
+        if !metadata.isEmpty { copy.metadata = metadata }
+        if !author.isEmpty { copy.author = author }
+        if !views.isEmpty { copy.views = views }
+        if !iframe.isEmpty { copy.iframeSrc = iframe }
+        return copy
+    }
+}
+
+extension JSON {
+    var date: Date? { parseDate(string) }
+    /// Seconds since 1970
+    var timestamp: Date? { double.map(Date.init(timeIntervalSince1970:)) }
+    var texts: [String] { array.compactMap(\.string) }
+    var https: String { text.replacing("http://", with: "https://") }
+}
+
+func joined(_ parts: String?..., by separator: String = " | ") -> String { parts.compactMap { $0?.nonEmpty }.joined(separator: separator) }
+
+extension EngineRequest {
+    var q: String { query.percentEncoded }
+    /// Index of the first result of the page
+    func offset(_ size: Int) -> Int { (pageno - 1) * size }
+}

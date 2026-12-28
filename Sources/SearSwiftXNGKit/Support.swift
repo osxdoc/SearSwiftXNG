@@ -218,6 +218,7 @@ func formatDate(_ date: Date, _ format: String, zone: TimeZone = .current) -> St
 private let dateFormats = [
     "yyyy-MM-dd'T'HH:mm:ss.SSSSSSXXXXX", "yyyy-MM-dd'T'HH:mm:ss.SSSXXXXX", "yyyy-MM-dd'T'HH:mm:ssXXXXX",
     "yyyy-MM-dd'T'HH:mm:ss.SSSSSS", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd",
+    "yyyy-MM-dd HH:mm", "yyyy/MM/dd HH:mm", "MMMM d, yyyy", "MMM d, yyyy h:mm a zzz", "M/d/yyyy", "yyyy-MM", "yyyy",
     "EEE, d MMM yyyy HH:mm:ss zzz", "EEE,d MMM yyyy HH:mm:ss Z", "yyyy/MM/dd HH:mm:ss Z", "d MMM yyyy", "MMM d, yyyy",
 ]
 

@@ -168,6 +168,8 @@ struct HTTPClient: Sendable {
     }()
 
     var acceptLanguage = "en-US,en;q=0.9"
+    /// Answers instead of the internet, for tests.
+    var stub: (@Sendable (URLRequest) -> HTTPResult)?
 
     /// Sends a request and throws for error statuses, unless they are listed in `allow`.
     func get(_ url: String, headers: [String: String] = [:], cookies: KeyValuePairs<String, String> = [:], form: String? = nil, json: JSON? = nil,
@@ -190,6 +192,7 @@ struct HTTPClient: Sendable {
 
         let guardian = SizeLimit(limit)
         let (data, response): (Data, URLResponse)
+        if let stub { return stub(request) }
         do {
             (data, response) = try await Self.session.data(for: request, delegate: guardian)
         } catch where guardian.exceeded.withLock({ $0 }) { throw EngineError.api }
@@ -242,7 +245,7 @@ enum EngineRegistry {
     static let tabs = ["general", "images", "videos", "news", "map", "music", "it", "science", "files", "social media"]
     static let other = "other"
 
-    static let all: [Engine] = (generalEngines + mediaEngines + newsAndMapEngines + itEngines + scienceEngines + fileAndSocialEngines + otherEngines).map {
+    static let all: [Engine] = (generalEngines + mediaEngines + newsAndMapEngines + itEngines + scienceEngines + fileAndSocialEngines + otherEngines + moreMediaEngines + moreTextEngines).map {
         var engine = $0
         if !engine.categories.contains(where: tabs.contains) { engine.categories.append(other) }
         return engine

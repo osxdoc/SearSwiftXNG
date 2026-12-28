@@ -195,10 +195,12 @@ struct PageTests {
         bad.thumbnail = "javascript:alert(2)"
         c.extend(engine("duckduckgo"), EngineOutput(results: [bad], answers: [Answer(answer: "<b>x</b>", url: "javascript:1")], infoboxes: [Infobox(title: "<i>", id: "1", imgSrc: "\" onload=\"x")]))
         c.extend(engine("piratebay"), EngineOutput(results: [torrentResult(url: "https://t.org/", title: "t", magnet: "javascript:alert(3)", seed: "<s>", leech: "", filesize: "", date: nil)]))
+        c.extend(engine("npm"), EngineOutput(results: [packageResult(url: "https://n.org/", title: "p", version: "<s>1", homepage: "javascript:alert(6)", source: "JavaScript:alert(7)")]))
+        c.extend(engine("odysee"), EngineOutput(results: [videoResult(url: "https://v.org/", title: "v", iframe: "javascript:alert(8)", thumbnail: "javascript:alert(9)")]))
         c.extend(engine("bing images"), EngineOutput(results: [imageResult(url: "https://i.org/", title: "'\"<", image: "javascript:alert(4)", thumbnail: "javascript:alert(5)")]))
         let query = try! search(["q": "\"><script>q</script>"])
         let html = Pages(PageContext(preferences: Preferences(), baseURL: "http://127.0.0.1:8888/", form: ["q": "\"><script>q</script>"])).results(query, c)
-        for attack in ["<script>", "=\"javascript:", "<img src=x", "<b>x", "<s>", " onload="] { #expect(!html.contains(attack), "\(attack)") }
+        for attack in ["<script>", "=\"javascript:", "<img src=x", "<b>x", "<s>", " onload="] { #expect(!html.lowercased().contains(attack), "\(attack)") }
     }
 
     @Test func highlightsWithoutBreakingEntities() {

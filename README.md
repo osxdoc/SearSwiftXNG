@@ -35,7 +35,7 @@ Tests run without the internet: `swift test`, or for iOS `xcodebuild test -schem
 In Xcode: File > Add Package Dependencies, then enter `https://github.com/osxdoc/SearSwiftXNG`. In a `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/osxdoc/SearSwiftXNG", from: "1.0.0")
+.package(url: "https://github.com/osxdoc/SearSwiftXNG", from: "1.1.0")
 // in the target:
 .product(name: "SearSwiftXNGKit", package: "SearSwiftXNG")
 ```
@@ -86,18 +86,38 @@ Shortcuts, categories, timeouts and weights are SearXNG's. Tested on 2026-12-28.
 | music | youtube, mixcloud, radio browser, wikicommons.audio |
 | it | github, stackoverflow, askubuntu, superuser, mdn, docker hub, arch linux wiki, gentoo, hoogle, mankier |
 | science | arxiv, pubmed, europepmc, semantic scholar, openairepublications, pdbe |
-| files | piratebay, bt4g, wikicommons.files |
+| files | piratebay, bt4g, solidtorrents, wikicommons.files |
 | social media | lemmy (communities, users, posts, comments), mastodon (users, hashtags), tootfinder |
 | only by !bang | 500px, 1x, stocksnap, shopify stock, chefkoch, wiktionary, wordnik, wttr.in |
 
+These are off by default, as in SearXNG. Switch them on under Preferences > Engines, or ask one directly with its bang, for example `!npm react`:
+
+| Category | Engines |
+|---|---|
+| general | abcnyheter, bpb, encyclosearch, mwmbl, naver, openlibrary, quark, reloado, seznam, wiby, wikibooks, wikiquote, wikisource, wikispecies, wikiversity, wikivoyage, yandex |
+| images | artic, baidu images, devicons, findthatmeme, flaticon, flickr, frinkiac, iconify, imgur, ipernity, lucide, material icons, naver images, openverse, quark images, qwant images, selfhst icons, sogou images, uxwing, yandex images |
+| videos | acfun, bitchute, google play movies, ina, iqiyi, media.ccc.de, mediathekviewweb, naver videos, niconico, odysee, pixabay videos, qwant videos, sogou videos |
+| news | ansa, il post, naver news, qwant news, tagesschau |
+| music | deezer |
+| it | alpine linux packages, apk mirror, apple app store, baidu kaifa, cachy os packages, caddy.community, crates.io, discuss.python, fdroid, gitlab, google play apps, hackernews, hex, huggingface, huggingface datasets, huggingface spaces, lib.rs, microsoft learn, national vulnerability database, nixos wiki, npm, nuget, ollama, packagist, pi-hole.community, pkg.go.dev, pub.dev, rubygems, voidlinux |
+| science | crossref, openalex |
+| files | btdigg, nyaa |
+| social media | 9gag |
+| only by !bang | ddg definitions, destatis, duckduckgo weather, duden, emojipedia, fyyd, geizhals, imdb, jisho, magnific, moviepilot, openmeteo, pixabay images, podchaser, rottentomatoes, senscritique, steam, tmdb |
+
 Not included, although SearXNG enables them by default:
 
-- Refuse automated requests: brave, vimeo, unsplash, picjumbo, genius, etymonline, lingva, dictzone, pypi, bandcamp
-- Returned nothing usable: google scholar, kickass, solidtorrents, openairedatasets (endpoint is gone)
+- Refuse automated requests: brave, vimeo, unsplash, picjumbo, genius, etymonline, lingva, dictzone, pypi, bandcamp, google scholar
+- Returned nothing usable: kickass (fake page), openairedatasets (endpoint is gone)
 - Would need keys taken from other websites: google cse, pexels, soundcloud
 - google videos (depends on imitating an old phone), ahmia and torch (need Tor)
 
-SearXNG's 276 engines that are off by default are not ported, except bing.
+Of the engines that SearXNG has switched off, these are missing:
+
+- Need an account, an API key or a server of your own
+- Answer programs with a bot check or an error: for example baidu, sogou, qwant (web), bilibili, codeberg, metacpan, yahoo, 1337x, annas archive
+- Only work with a faked identity or with tokens taken from the website: google, google images, brave, wolframalpha, giphy, tineye
+- habrahabr shows its results only with JavaScript
 
 ## Differences from SearXNG
 
@@ -107,6 +127,8 @@ SearXNG's 276 engines that are off by default are not ported, except bing.
 - The timeout is 3 seconds longer until the first engine has answered after a launch, because iOS delays the first connections of a new installation.
 - `auto` uses the language of the browser and does not detect the language of the query.
 - Google News uses the RSS feed (no paging), Arch Linux Wiki the MediaWiki API.
+- Several engines read the current pages of websites that have changed since SearXNG's version: solidtorrents, tmdb, geizhals, ansa, niconico, naver videos, ollama, rubygems, reloado.
+- Naver images, videos and news have no paging, and the image searches of Baidu, Quark and Yandex no time range. SearXNG offers both, but the results stay the same.
 - English interface only. No `settings.yml`, limiter, Tor, DOI rewriting, favicons, hostname rules or OpenMetrics.
 
 ## Not getting blocked

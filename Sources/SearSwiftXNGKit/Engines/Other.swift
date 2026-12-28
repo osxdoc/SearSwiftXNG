@@ -145,18 +145,28 @@ enum Weather {
             }
         }
         let now = item(current, title: name)
-        return EngineOutput(answers: [Answer(answer: "\(name): \(now["temperature"].text), \(now["condition"].text)", url: "https://wttr.in/" + place.percentEncoded, template: "answer/weather.html",
-                                             extra: ["service": "wttr.in", "current": now, "forecasts": .array(forecasts)])])
+        return answer(service: "wttr.in", url: "https://wttr.in/" + place.percentEncoded, now: now, forecasts: forecasts)
     }
 
     private static func item(_ data: JSON, title: String) -> JSON {
+        item(title: title, condition: data["weatherDesc"][0]["value"].text.trimmingCharacters(in: .whitespaces), temperature: data["temp_C"].double ?? data["tempC"].double,
+             feelsLike: data["FeelsLikeC"].double, direction: data["winddirDegree"].double, metersPerSecond: data["windspeedKmph"].double.map { $0 / 3.6 },
+             pressure: data["pressure"].double, humidity: data["humidity"].double)
+    }
+
+    /// One row of the weather answer, for all weather engines.
+    static func item(title: String, condition: String, temperature: Double?, feelsLike: Double?, direction: Double?, metersPerSecond: Double?, pressure: Double?, humidity: Double?) -> JSON {
         let points = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
-        let direction = data["winddirDegree"].double.map { points[Int(($0 / 22.5).rounded()) % 16] } ?? ""
-        let wind = data["windspeedKmph"].double.map { "\(Int(($0 / 3.6).rounded())) m/s" } ?? ""
+        let round = { (value: Double?, unit: String) in value.map { "\(Int($0.rounded()))\(unit)" } ?? "" }
         return [
-            "title": .string(title), "condition": .string(data["weatherDesc"][0]["value"].text.trimmingCharacters(in: .whitespaces)),
-            "temperature": .string("\(data["temp_C"].string ?? data["tempC"].text) °C"), "feels_like": .string("\(data["FeelsLikeC"].text) °C"),
-            "wind": .string("\(direction): \(wind)"), "pressure": .string("\(data["pressure"].text) hPa"), "humidity": .string("\(data["humidity"].text)%"),
+            "title": .string(title), "condition": .string(condition), "temperature": .string(round(temperature, " °C")), "feels_like": .string(round(feelsLike, " °C")),
+            "wind": .string(joined(direction.map { points[Int(($0 / 22.5).rounded()) % 16] }, round(metersPerSecond, " m/s"), by: ": ")),
+            "pressure": .string(round(pressure, " hPa")), "humidity": .string(round(humidity, "%")),
         ]
+    }
+
+    static func answer(service: String, url: String, now: JSON, forecasts: [JSON]) -> EngineOutput {
+        EngineOutput(answers: [Answer(answer: "\(now["title"].text): \(now["temperature"].text), \(now["condition"].text)", url: url, template: "answer/weather.html",
+                                      extra: ["service": .string(service), "current": now, "forecasts": .array(forecasts)])])
     }
 }

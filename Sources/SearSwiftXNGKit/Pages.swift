@@ -417,9 +417,9 @@ struct Pages {
             let license = x("license_name").text.isEmpty ? "" : link(x("license_url").text, e(x("license_name").text))
             let project = [link(x("homepage").text, "Project homepage"), link(x("source_code_url").text, "Source code")].filter { $0.hasPrefix("<a") }.joined(separator: " | ")
             body = content + attributes([
-                ("Name", "<code>\(e(x("package_name").text))</code>"), ("Maintainer", e(x("maintainer").text)), ("Updated at", r.publishedDate.map { Self.age($0) } ?? ""), ("Tags", joined("tags")),
+                ("Name", "<code>\(e(x("package_name").text))</code>"), ("Version", x("version").text.isEmpty ? "" : "<strong>\(e(x("version").text))</strong>"), ("Maintainer", e(x("maintainer").text)), ("Updated at", r.publishedDate.map { Self.age($0) } ?? ""), ("Tags", joined("tags")),
                 ("Popularity", e(x("popularity").text)), ("License", license), ("Project", project),
-            ], ["result_package_name", "result_maintainer", "result_pubdate", "result_tags", "result_popularity", "result_license", "result_project"])
+            ], ["result_package_name", "result_version", "result_maintainer", "result_pubdate", "result_tags", "result_popularity", "result_license", "result_project"])
         case "paper.html":
             let doi = x("doi").text, links = [(x("pdf_url").text, "PDF"), (x("html_url").text, "HTML"), (doi.isEmpty ? "" : "https://www.altmetric.com/details/doi/" + doi, "Altmetric")]
             body = attributes([
@@ -427,6 +427,8 @@ struct Pages {
                 ("Tags", joined("tags")), ("DOI", doi.isEmpty ? "" : link("https://doi.org/" + doi, e(doi))), ("ISSN", joined("issn")),
             ]) + content + (x("comments").text.isEmpty ? "" : "<p class=\"comments\">\(e(x("comments").text))</p>")
                 + "<p class=\"altlink\">\(links.filter { !safeLink($0.0).isEmpty }.map { link($0.0, $0.1) }.joined())</p>"
+        case "products.html":
+            body += (x("price").text.isEmpty ? "" : "<div class=\"result_price\">\(e(x("price").text))</div>") + content
         case "file.html":
             let embedded = e(safeLink(x("embedded").text)), type = x("mtype").text
             body += content + attributes([("Filename", e(x("filename").text)), ("Filesize", e(x("size").text)), ("Type", e(x("mimetype").text))])
@@ -467,12 +469,14 @@ struct Pages {
         let x = { (key: String) in r.extra[key]?.text ?? "" }
         let label = { (name: String, value: String) in value.isEmpty ? "&nbsp;" : "<span>\(name):</span>\(e(value))" }
         let full = e(safeLink(r.imgSrc)), title = e(r.title)
+        // most icons are black, which the dark theme would hide
+        let paper = r.imgSrc.lowercased().hasSuffix(".svg") ? " style=\"background:#fff\"" : ""
         return """
         <article class="result result-images category-\(e(r.category))">
-          <a \(linkTarget) href="\(full)"><img class="image_thumbnail" src="\(image(x("thumbnail_src").isEmpty ? r.imgSrc : x("thumbnail_src")))" alt="\(title)" loading="lazy" width="200" height="200">\(x("resolution").isEmpty ? "" : "<span class=\"image_resolution\">\(e(x("resolution")))</span>")<span class="title">\(title)</span><span class="source">\(e(r.parsedURL.netloc))</span></a>
+          <a \(linkTarget) href="\(full)"><img class="image_thumbnail" src="\(image(x("thumbnail_src").isEmpty ? r.imgSrc : x("thumbnail_src")))" alt="\(title)" loading="lazy" width="200" height="200"\(paper)>\(x("resolution").isEmpty ? "" : "<span class=\"image_resolution\">\(e(x("resolution")))</span>")<span class="title">\(title)</span><span class="source">\(e(r.parsedURL.netloc))</span></a>
           <div class="detail swipe-horizontal">
             <a class="result-detail-close" href="#">\(Self.icon("close"))</a><a class="result-detail-previous" href="#">\(Self.icon("navigate-left"))</a><a class="result-detail-next" href="#">\(Self.icon("navigate-right"))</a>
-            <a class="result-images-source" \(linkTarget) href="\(full)"><img src="" data-src="\(image(r.imgSrc))" alt="\(title)"></a>
+            <a class="result-images-source" \(linkTarget) href="\(full)"><img src="" data-src="\(image(r.imgSrc))" alt="\(title)"\(paper)></a>
             <div class="result-images-labels"><h4>\(title)</h4><p class="result-content">\(r.content.isEmpty ? "&nbsp;" : e(r.content))</p><hr>
               <p class="result-author">\(label("Author", r.author))</p><p class="result-resolution">\(label("Resolution", x("resolution")))</p>
               <p class="result-format"><span>Image formats:</span><a \(linkTarget) href="\(full)">\(e(x("img_format").nonEmpty ?? "original format"))</a></p>
