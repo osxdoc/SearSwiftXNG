@@ -28,7 +28,7 @@ jobs:
         run: |
           app="$RUNNER_TEMP/build/Build/Products/Release/SearSwiftXNG.app"
           codesign --verify --deep --strict "$app"
-          lipo "$app/Contents/MacOS/SearSwiftXNG" -verify_arch arm64 x86_64
+          test "$(lipo -archs "$app/Contents/MacOS/SearSwiftXNG")" = "x86_64 arm64"
           if [ "$GITHUB_REF_TYPE" = tag ]; then test "$(defaults read "$app/Contents/Info" CFBundleShortVersionString)" = "$GITHUB_REF_NAME"; fi
           ditto -c -k --keepParent "$app" SearSwiftXNG.zip
           shasum -a 256 SearSwiftXNG.zip | tee -a "$GITHUB_STEP_SUMMARY"
