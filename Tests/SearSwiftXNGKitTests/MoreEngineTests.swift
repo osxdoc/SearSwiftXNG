@@ -136,6 +136,21 @@ struct MoreEngineTests {
         #expect(absolute("//a.org/x", "https://b.org/y") == "https://a.org/x" && absolute("/x", "https://b.org/y?z") == "https://b.org/x" && absolute("http://c.org", "https://b.org") == "http://c.org")
     }
 
+    /// Startpage gives out a code that expires at some point.
+    @Test func startpageGetsNewCodeAfterRefusal() async throws {
+        let homes = Mutex(0)
+        var request = EngineRequest(query: "q")
+        request.http.stub = { sent in
+            if sent.url!.path == "/" { homes.withLock { $0 += 1 } }
+            let page = sent.url!.path == "/" ? "<form id='search'><input name='sc' value='code'></form>" : ""
+            let url = sent.url!.path == "/" ? sent.url! : URL(string: "https://www.startpage.com/error-pages/x")!
+            return HTTPResult(data: Data(page.utf8), status: 200, url: url, type: "text/html")
+        }
+        await EngineCache.shared.remove("startpage sc")
+        for _ in 1...2 { await #expect(throws: EngineError.self) { try await Startpage.search("web", request) } }
+        #expect(homes.withLock { $0 } == 2)
+    }
+
     @Test func botChecksAreNotSolved() async {
         let page = Self.request(answer: "<html>checking your browser</html>", type: "text/html")
         await #expect(throws: EngineError.self) { try await EngineRegistry.byName["magnific"]!.search(page) }

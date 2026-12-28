@@ -235,6 +235,8 @@ actor EngineCache {
 
     func get(_ key: String) -> String? { values[key].flatMap { $0.expires > .now ? $0.value : nil } }
 
+    func remove(_ key: String) { values[key] = nil }
+
     func set(_ key: String, _ value: String, seconds: Double = 3600) {
         if values.count > 1000 { values = values.filter { $0.value.expires > .now } }
         values[key] = (value, .now + seconds)

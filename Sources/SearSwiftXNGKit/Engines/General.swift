@@ -126,9 +126,18 @@ enum Startpage {
             "language": language, "language_ui": language, "search_results_region": region,
         ]
         let cookie = settings.compactMap { key, value in value.map { "\(key)EEE\($0)" } }.joined(separator: "N1N")
-        let response = try await request.http.get(base + "/sp/search", headers: ["Origin": base, "Referer": base + "/"], cookies: ["preferences": cookie], form: form)
-        try rejectChallenge(response)
-        return try parse(response.text, kind: kind)
+        do {
+            let response = try await request.http.get(base + "/sp/search", headers: ["Origin": base, "Referer": base + "/"], cookies: ["preferences": cookie], form: form)
+            try rejectChallenge(response)
+            return try parse(response.text, kind: kind)
+        } catch let error as EngineError {
+            // the code may have expired. Without this the same one would fail again after every pause.
+            switch error {
+            case .accessDenied, .captcha, .parsing: await EngineCache.shared.remove("startpage sc")
+            default: break
+            }
+            throw error
+        }
     }
 
     /// SearXNG solves Anubis proof-of-work challenges here. We treat every bot check as a CAPTCHA (see HTTPClient) and back off.
