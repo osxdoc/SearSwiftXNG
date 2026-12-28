@@ -6,6 +6,12 @@
 
 **Use it at your own risk.** There is no warranty and I accept no liability for anything, see [Disclaimer](#disclaimer).
 
+![The search window with results for "metasearch engine"](Screenshots/search.png)
+
+| Pictures and icons | Settings for all engines | What is being searched right now |
+|---|---|---|
+| ![Grid of icons](Screenshots/pictures.png) | ![List of search engines with switches](Screenshots/settings.png) | ![Running and finished searches](Screenshots/activity.png) |
+
 The project has two parts:
 
 - **SearSwiftXNGKit**: a Swift package for macOS 26 and iOS/iPadOS 26 with the search, the engines and the web server
