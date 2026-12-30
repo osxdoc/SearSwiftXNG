@@ -82,11 +82,16 @@ private struct ResultsView: View {
     let model: SearchModel
     @State private var shown: Picture?
 
-    struct Picture: Identifiable { let id: Int }
+    /// Keeps its own list, a new search must not change it while it is shown.
+    struct Picture: Identifiable { let id: Int, results: [SearchResult] }
 
     private var hasNothing: Bool { model.results.isEmpty && (model.response?.answers.isEmpty ?? true) && (model.response?.infoboxes.isEmpty ?? true) }
 
     var body: some View {
+        content.onChange(of: model.results.isEmpty) { if model.results.isEmpty { shown = nil } }
+    }
+
+    @ViewBuilder private var content: some View {
         if let error = model.error {
             ContentUnavailableView("This Search Does Not Work", systemImage: "exclamationmark.magnifyingglass", description: Text(error))
         } else if hasNothing {
@@ -109,11 +114,27 @@ private struct ResultsView: View {
                 .frame(maxWidth: .infinity)
             }
             .id(model.searched?.text)
-            .sheet(item: $shown) { PictureView(results: model.results.filter(\.isPicture), index: $0.id) }
+            .sheet(item: $shown) { PictureView(results: $0.results, index: $0.id) }
         }
     }
 
-    private var nothing: some View {
+    @ViewBuilder private var nothing: some View {
+        if let page = model.response?.redirect {
+            ContentUnavailableView {
+                Label("Search on Another Website", systemImage: "arrow.up.forward.app")
+            } description: {
+                Text("“\(model.searched?.text ?? "")” opens in your browser.")
+            } actions: { Button("Open in Browser") { Service.open(URL(string: page)) } }
+        } else if model.response?.noEngineFits == true, model.searched?.timeRange != nil {
+            ContentUnavailableView {
+                Label("No Search Engine for This Time", systemImage: "clock.badge.questionmark")
+            } description: {
+                Text("None of the active search engines in “\(Category.title(model.searched?.category ?? ""))” can filter by time.")
+            } actions: { Button("Search Any Time") { model.timeRange = nil } }
+        } else { noResults }
+    }
+
+    private var noResults: some View {
         ContentUnavailableView {
             Label("No Results", systemImage: "magnifyingglass")
         } description: {
@@ -127,7 +148,7 @@ private struct ResultsView: View {
         if !pictures.isEmpty {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 14)], spacing: 16) {
                 ForEach(Array(pictures.enumerated()), id: \.offset) { index, result in
-                    Button { shown = Picture(id: index) } label: { PictureTile(result: result) }.buttonStyle(.plain).contextMenu { LinkMenu(address: result.url) }
+                    Button { shown = Picture(id: index, results: pictures) } label: { PictureTile(result: result) }.buttonStyle(.plain).contextMenu { LinkMenu(address: result.url) }
                 }
             }
         }

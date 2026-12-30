@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import SearSwiftXNGKit
 
@@ -81,6 +82,36 @@ struct EngineTests {
             let output = YouTube.parse(json)
             #expect(output.results.first?.title == "T" && output.results.first?.length == "1:02" && output.engineData == ["next_page_token": "tok"])
         }
+    }
+
+    @Test func youtubeFindsEarlierPagesAgain() async throws {
+        let answer = { @Sendable (page: Int) in
+            #"{"onResponseReceivedCommands":[{"appendContinuationItemsAction":{"continuationItems":[{"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"t\#(page + 1)"}}}}]}}]}"#
+        }
+        let search = { (page: Int, data: [String: String]) async throws -> (EngineOutput, String) in
+            let sent = Mutex("")
+            var request = EngineRequest(query: "paging test", pageno: page, engineData: data)
+            request.http.stub = { r in
+                sent.withLock { $0 = r.httpBody.map { String(decoding: $0, as: UTF8.self) } ?? r.url!.path }
+                return HTTPResult(data: Data((page == 1 ? "ytInitialData = " + answer(1) + ";</script>" : answer(page)).utf8), status: 200, url: r.url!, type: "")
+            }
+            return (try await YouTube.search(request), sent.withLock { $0 })
+        }
+        #expect(try await search(5, [:]).1 == "")
+        // a wrong token does not matter on the first page
+        #expect(try await search(1, ["next_page_token": "t9"]).1 == "/results")
+        #expect(try await search(2, ["next_page_token": "t2"]).0.engineData == ["next_page_token": "t3"])
+        #expect(try await search(2, [:]).1.contains("\"t2\""))
+    }
+
+    @Test func badMapDataDoesNotCrash() {
+        let osm = OpenStreetMap.parse([["lat": "1", "lon": "1", "display_name": "x", "extratags": ["phone": ";", "website": "https://a.org;https://b.org"]]])
+        #expect(osm.results.first?.extra["links"]?.array.map(\.["url"].text) == ["https://a.org"])
+        for area in ["0", "-5", "nan", "1e-300", "1e300"] {
+            let json: JSON = ["results": ["bindings": [["item": ["value": "http://www.wikidata.org/entity/Q1"], "P2046": ["value": .string(area)], "P625Lat": ["value": "1"], "P625Long": ["value": "1"]]]]]
+            #expect(Wikidata.parse(json, language: "en").infoboxes.first?.urls.contains { $0.url.contains("&zoom=") } == true)
+        }
+        #expect(Weather.item(title: "", condition: "", temperature: .infinity, feelsLike: .nan, direction: -90, metersPerSecond: 1e300, pressure: nil, humidity: 50)["humidity"] == "50%")
     }
 
     @Test func maps() {

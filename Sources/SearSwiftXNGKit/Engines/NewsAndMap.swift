@@ -107,8 +107,8 @@ enum OpenStreetMap {
             var links: [JSON] = [], data: [(rank: Int, item: JSON)] = []
             let tags = item["extratags"].object
             for (key, prefix) in linkKeys {
-                guard let value = tags[key]?.string else { continue }
-                var url = prefix + value.split(separator: ";")[0], label = value
+                guard let value = tags[key]?.string, let first = value.split(separator: ";").first else { continue }
+                var url = prefix + first, label = value
                 if prefix == "wikipedia" {
                     let parts = value.split(separator: ":", maxSplits: 1).map(String.init)
                     guard parts.count == 2 else { continue }

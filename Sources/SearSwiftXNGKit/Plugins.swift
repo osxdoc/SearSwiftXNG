@@ -90,7 +90,7 @@ enum UnitConverter {
 
     static func answer(_ query: String) -> String? {
         guard let m = match(#"\s*([-+]?)\s*([\d.,]+)([eE][-+]?\d+)?\s*(\S+)\s+(?:in|to|as)\s+(\S.*?)\s*$"#, query),
-              let value = Double((m[1] ?? "") + (m[2] ?? "").replacing(",", with: "") + (m[3] ?? "")), let from = m[4], let to = m[5] else { return nil }
+              let value = parseNumber((m[1] ?? "") + (m[2] ?? "") + (m[3] ?? "")), let from = m[4], let to = m[5] else { return nil }
         // the last match counts, there the definitions of the temperatures replace the plain factors from Wikidata
         for source in units.reversed() where source.symbol == from {
             for target in units.reversed() where target.symbol == to && target.si == source.si {
@@ -109,7 +109,7 @@ private enum TimeZones {
         let place = query.split(separator: " ").filter { !keywords.contains($0.lowercased()) }.joined(separator: " ")
         guard !place.isEmpty else { return formatDate(.now, "MMM d, y, h:mm:ss a") }
         let url = "https://geocoding-api.open-meteo.com/v1/search?" + formEncode(["name": place, "count": "1"])
-        guard let json = try? await HTTPClient().get(url).json(), let name = json["results"][0]["timezone"].string, let zone = TimeZone(identifier: name) else { return nil }
+        guard let json = try? await withTimeout(3, { try await HTTPClient().get(url).json() }), let name = json["results"][0]["timezone"].string, let zone = TimeZone(identifier: name) else { return nil }
         return "\(name.replacing("_", with: " ")): \(formatDate(.now, "MMM d, y, h:mm:ss a", zone: zone)) (\(zone.abbreviation() ?? ""))"
     }
 }
@@ -122,11 +122,11 @@ actor TrackerPatterns {
 
     static let shared = TrackerPatterns()
     private var loaded: [Rule] = []
-    private var attempts = 0
+    private var nextAttempt = Date.distantPast
 
     /// Never waits for the download, the first search after launch may go out without rules.
     var rules: [Rule] {
-        if loaded.isEmpty, attempts < 3 { attempts += 1; Task { await load() } }
+        if loaded.isEmpty, .now >= nextAttempt { nextAttempt = .now + 60; Task { await load() } }
         return loaded
     }
 
@@ -201,7 +201,7 @@ enum Answerers {
     }
 
     private static func statistics(_ parts: [String]) -> String? {
-        let numbers = parts.dropFirst().map { Double($0.replacing(",", with: "")) }
+        let numbers = parts.dropFirst().map { parseNumber($0.hasSuffix(",") ? String($0.dropLast()) : $0) } // "avg 1, 2, 3"
         let args = numbers.compactMap { $0 }
         guard functions.contains(parts[0]), args.count == numbers.count, let low = args.min(), let high = args.max() else { return nil }
         let result = switch parts[0] {

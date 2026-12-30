@@ -54,6 +54,14 @@ struct SettingsTests {
         #expect(all.count == 2 && all[0].isLocal && all[0].client.isEmpty && all[1].finished != nil)
     }
 
+    /// None of the map engines can filter by time, so nobody is asked.
+    @Test func saysWhenNoEngineFits() async throws {
+        #expect(try await SearXNG.search(.init("berlin", categories: ["map"], timeRange: .week)).noEngineFits)
+        #expect(try await !SearXNG.search(.init("avg 1 2 3")).noEngineFits)
+        let page = await Routes().respond(to: HTTPRequest(method: "GET", path: "/search", query: [("q", "berlin"), ("categories", "map"), ("time_range", "week")], headers: ["host": "127.0.0.1:8888"], body: Data()))
+        #expect(String(decoding: page.body, as: UTF8.self).contains("can filter by time"))
+    }
+
     /// `!!` opens the first result
     @Test func firstResult() async throws {
         let engine = try #require(EngineRegistry.byName["wikipedia"])

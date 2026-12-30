@@ -163,8 +163,8 @@ enum Commons {
 }
 
 enum Pinterest {
-    static let search: @Sendable (EngineRequest) async throws -> EngineOutput = { request in
-        let options: JSON = ["options": ["query": .string(request.query), "bookmarks": [.string(request.engineData["bookmark"] ?? "")]], "context": [:]]
+    static let search = withPageToken("pinterest", "bookmark") { request, bookmark in
+        let options: JSON = ["options": ["query": .string(request.query), "bookmarks": [.string(bookmark ?? "")]], "context": [:]]
         return parse(try await request.http.get("https://www.pinterest.com/resource/BaseSearchResource/get/?" + formEncode(["data": options.serialized]), headers: [
             "X-Requested-With": "XMLHttpRequest", "X-Pinterest-AppState": "active", "X-Pinterest-Source-Url": "/ideas/", "X-Pinterest-PWS-Handler": "www/ideas.js",
         ]).json())
@@ -188,8 +188,8 @@ enum Pinterest {
 }
 
 enum YouTube {
-    static let search: @Sendable (EngineRequest) async throws -> EngineOutput = { request in
-        if let token = request.engineData["next_page_token"] {
+    static let search = withPageToken("youtube", "next_page_token") { request, token in
+        if let token {
             return parse(try await request.http.get("https://www.youtube.com/youtubei/v1/search?prettyPrint=false", json: [
                 "context": ["client": ["clientName": "WEB", "clientVersion": "2.20260101.00.00"]], "continuation": .string(token),
             ]).json())

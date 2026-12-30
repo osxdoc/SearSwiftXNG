@@ -110,6 +110,24 @@ func optional(_ name: String, _ shortcut: String, _ categories: [String], _ webs
            timeout: timeout, weight: weight, disabled: true, network: network, search: search)
 }
 
+/// For engines that give out a token for the page after the current one, `name` is its key in `engineData`.
+/// The tokens are also kept, so that going back to a page works.
+func withPageToken(_ engine: String, _ name: String, _ search: @escaping @Sendable (EngineRequest, String?) async throws -> EngineOutput) -> EngineSearch {
+    { request in
+        let key = { (page: Int) in "\(engine) \(request.query)|\(request.timeRange ?? "")|\(page)" }
+        var token: String?
+        if request.pageno > 1 {
+            token = request.engineData[name]
+            if token == nil { token = await EngineCache.shared.get(key(request.pageno)) }
+            // without it the engine would show another page than the one asked for
+            if token == nil { return EngineOutput() }
+        }
+        let output = try await search(request, token)
+        if let next = output.engineData[name] { await EngineCache.shared.set(key(request.pageno + 1), next) }
+        return output
+    }
+}
+
 /// Asks a JSON API, `list` is the path to the array of results.
 func fromJSON(_ url: @escaping @Sendable (EngineRequest) -> String, headers: [String: String] = [:], body: (@Sendable (EngineRequest) -> JSON)? = nil, allow: Set<Int> = [],
               list: [String] = [], _ make: @escaping @Sendable (JSON) -> SearchResult?) -> EngineSearch {

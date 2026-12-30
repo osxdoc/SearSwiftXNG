@@ -157,10 +157,10 @@ enum Weather {
     /// One row of the weather answer, for all weather engines.
     static func item(title: String, condition: String, temperature: Double?, feelsLike: Double?, direction: Double?, metersPerSecond: Double?, pressure: Double?, humidity: Double?) -> JSON {
         let points = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
-        let round = { (value: Double?, unit: String) in value.map { "\(Int($0.rounded()))\(unit)" } ?? "" }
+        let round = { (value: Double?, unit: String) in value.flatMap { Int(exactly: $0.rounded()) }.map { "\($0)\(unit)" } ?? "" }
         return [
             "title": .string(title), "condition": .string(condition), "temperature": .string(round(temperature, " °C")), "feels_like": .string(round(feelsLike, " °C")),
-            "wind": .string(joined(direction.map { points[Int(($0 / 22.5).rounded()) % 16] }, round(metersPerSecond, " m/s"), by: ": ")),
+            "wind": .string(joined(direction.flatMap { (0...360).contains($0) ? points[Int(($0 / 22.5).rounded()) % 16] : nil }, round(metersPerSecond, " m/s"), by: ": ")),
             "pressure": .string(round(pressure, " hPa")), "humidity": .string(round(humidity, "%")),
         ]
     }

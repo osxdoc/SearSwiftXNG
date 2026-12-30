@@ -76,9 +76,10 @@ enum Search {
             container.redirect = url
             return container
         }
+        async let pluginAnswers = Plugins.answers(query, enabled: plugins, context: client)
         let answers = Answerers.ask(query.query)
         if answers.isEmpty { await askEngines(query, plugins: plugins, report: report, into: &container) } else { container.add(answers: answers) }
-        container.add(answers: await Plugins.answers(query, enabled: plugins, context: client))
+        container.add(answers: await pluginAnswers)
         return container
     }
 
@@ -87,8 +88,8 @@ enum Search {
             (query.pageno == 1 || engine.paging) && (engine.maxPage == 0 || query.pageno <= engine.maxPage)
                 && (query.timeRange == nil || engine.timeRange) && engine.accepts?(query.query) != false
         }
-        guard !query.query.isEmpty, let slowest = engines.map(\.0.timeout).max() else { return }
-        let timeout = min(slowest, query.timeout ?? slowest)
+        guard !query.query.isEmpty else { return }
+        guard !engines.isEmpty else { return container.noEngineFits = true }
         report(.asking(engines.map(\.0.name)))
 
         let outcomes = await withTaskGroup(of: (Int, Outcome).self) { group in
@@ -96,6 +97,7 @@ enum Search {
                 var request = EngineRequest(query: query.query, pageno: query.pageno, timeRange: query.timeRange, safesearch: query.safesearch,
                                             locale: query.locale, category: category, engineData: query.engineData[engine.name] ?? [:])
                 request.http.acceptLanguage = request.acceptLanguage
+                let timeout = min(engine.timeout, query.timeout ?? engine.timeout)
                 group.addTask { [request] in (index, await ask(engine, request, timeout: timeout)) }
             }
             var all: [(Int, Outcome)] = []

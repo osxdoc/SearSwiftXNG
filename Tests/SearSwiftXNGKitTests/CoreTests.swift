@@ -203,6 +203,15 @@ struct PageTests {
         for attack in ["<script>", "=\"javascript:", "<img src=x", "<b>x", "<s>", " onload="] { #expect(!html.lowercased().contains(attack), "\(attack)") }
     }
 
+    /// The token of an engine belongs to the next page only.
+    @Test func onlyTheNextPageGetsTheToken() throws {
+        var c = ResultContainer()
+        c.extend(engine("youtube"), EngineOutput(results: [hit("https://a.org/")], engineData: ["next_page_token": "tok3"]))
+        let html = Pages(PageContext(preferences: Preferences(), baseURL: "/", form: ["q": "a"])).results(try search(["q": "a", "pageno": "2"]), c)
+        let forms = html.components(separatedBy: "<form").filter { $0.contains("tok3") }
+        #expect(!forms.isEmpty && forms.allSatisfy { $0.contains("name=\"pageno\" value=\"3\"") })
+    }
+
     @Test func highlightsWithoutBreakingEntities() {
         #expect(Pages.highlight("AT&T amp Amps", "amp") == "AT&amp;T <span class=\"highlight\">amp</span> Amps")
         #expect(Pages.highlight("日本語", "本") == "日<span class=\"highlight\">本</span>語")
@@ -231,13 +240,17 @@ struct PluginTests {
         #expect(Plugins.hash("md5 ") == nil)
     }
 
-    @Test(arguments: [("10 km to m", "10,000 m"), ("20 C to F", "68 °F"), ("1 mi in km", "1.609344 km"), ("5 Bft to m/s", "10.7 m/s")])
+    @Test(arguments: [("10 km to m", "10,000 m"), ("20 C to F", "68 °F"), ("1 mi in km", "1.609344 km"), ("5 Bft to m/s", "10.7 m/s"), ("5,5 km to m", "5,500 m")])
     func convertsUnits(query: String, expected: String) { #expect(UnitConverter.answer(query) == expected) }
 
     @Test(arguments: ["10 km", "10 km to kg", "swift to go", "from here to there"])
     func ignoresOtherQueries(query: String) { #expect(UnitConverter.answer(query) == nil) }
 
+    @Test(arguments: [("5.5", 5.5), ("5,5", 5.5), ("0,500", 0.5), ("1,000", 1000), ("-1,234,567", -1_234_567), ("1,234.56", 1234.56), ("1.234,56", 1234.56), ("1,5e3", 1500), ("1,2,3", nil), ("x", nil)] as [(String, Double?)])
+    func readsNumbers(text: String, expected: Double?) { #expect(parseNumber(text) == expected) }
+
     @Test func answers() {
+        #expect(Answerers.ask("sum 1,5, 2, 1,000").first?.answer.hasSuffix("= 1,003.5") == true)
         #expect(Answerers.ask("avg 1 2 6").first?.answer == "[en] avg(1, 2, 6) = 3")
         #expect(Answerers.ask("random uuid").first.flatMap { UUID(uuidString: $0.answer) } != nil)
         #expect(Answerers.ask("max power").isEmpty && Answerers.ask("random").isEmpty && Answerers.ask("random thoughts").isEmpty)
@@ -254,6 +267,7 @@ struct PluginTests {
 
     @Test func parsesCurrencies() {
         #expect(Currency.parse("10 usd to eur") == .init(amount: 10, from: "USD", to: "EUR"))
+        #expect(Currency.parse("5,50 usd to eur")?.amount == 5.5 && Currency.parse("1,000 usd to eur")?.amount == 1000 && Currency.parse("what is 3 usd in eur")?.amount == 3)
         #expect(Currency.parse("2.5 $ in euro") == .init(amount: 2.5, from: "USD", to: "EUR"))
         #expect(Currency.parse("10 apples to oranges") == nil)
         #expect(MyMemory.parse("en-de house")?.to == "de")

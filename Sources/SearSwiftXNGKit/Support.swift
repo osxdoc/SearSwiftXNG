@@ -193,6 +193,16 @@ private func humanize(_ value: Double, base: Double, units: [String], digits: In
     return String(format: "%.\(digits)f", value) + units[unit]
 }
 
+/// Reads `5.5`, `5,5`, `1,000`, `1,234.56` and `1.234,56`. Nil if it is not clear which number is meant.
+func parseNumber(_ text: String) -> Double? {
+    guard let comma = text.lastIndex(of: ",") else { return Double(text) }
+    if let point = text.lastIndex(of: ".") {
+        return Double(point > comma ? text.replacing(",", with: "") : text.replacing(".", with: "").replacing(",", with: "."))
+    }
+    let hasThousands = text.wholeMatch(of: /[+-]?[1-9]\d{0,2}(?:,\d{3})+(?:[eE][+-]?\d+)?/) != nil
+    return Double(text.replacing(",", with: hasThousands ? "" : "."))
+}
+
 func humanizeBytes(_ size: Double) -> String { humanize(size, base: 1024, units: [" B", " KB", " MB", " GB", " TB", " PB"], digits: 2) }
 func humanizeNumber(_ value: Double) -> String { humanize(value, base: 1000, units: ["", "K", "M", "G", "T"], digits: 0) }
 

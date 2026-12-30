@@ -147,6 +147,7 @@ Of the engines that SearXNG has switched off, these are missing. Not every one o
 - `json`, `csv` and `rss` are enabled. SearXNG only enables `html`.
 - Bot checks are never solved. SearXNG solves the Anubis challenge of Startpage; here the engine reports an error and pauses.
 - The timeout is 3 seconds longer until the first engine has answered after a launch, because iOS delays the first connections of a new installation.
+- Each engine has only its own timeout, a slow one does not extend those of the others.
 - `auto` uses the language of the browser and does not detect the language of the query.
 - Google News uses the RSS feed (no paging), Arch Linux Wiki the MediaWiki API.
 - Several engines read the current pages of websites that have changed since SearXNG's version: solidtorrents, tmdb, geizhals, ansa, niconico, naver videos, ollama, rubygems, reloado.

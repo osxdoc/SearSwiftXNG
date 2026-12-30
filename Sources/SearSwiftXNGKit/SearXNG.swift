@@ -50,6 +50,8 @@ public enum SearXNG {
         public let unresponsiveEngines: [String: String]
         /// The page to open instead, if the query was an external bang like `!!g cats` or asks for the first result with `!!`.
         public let redirect: String?
+        /// True if no engine was asked, because none of the active ones can do this search, for example filter by time.
+        public let noEngineFits: Bool
         /// Search this for more results. Nil if there are none.
         public let next: Query?
     }
@@ -109,7 +111,7 @@ public enum SearXNG {
         next.page += 1
         next.engineData = container.engineData
         return Response(results: results, answers: container.answers, infoboxes: container.orderedInfoboxes, suggestions: container.suggestions,
-                        unresponsiveEngines: Dictionary(container.unresponsive.map { ($0.engine, $0.message) }) { $1 }, redirect: container.redirect ?? first,
+                        unresponsiveEngines: Dictionary(container.unresponsive.map { ($0.engine, $0.message) }) { $1 }, redirect: container.redirect ?? first, noEngineFits: container.noEngineFits,
                         next: container.paging && !results.isEmpty ? next : nil)
     }
 

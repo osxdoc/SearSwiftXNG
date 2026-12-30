@@ -222,7 +222,7 @@ enum Currency {
     private static let data = Assets.json("currencies.json")
 
     static func parse(_ query: String) -> Conversion? {
-        guard let m = match(#".*?(\d+(?:\.\d+)?) ([^.0-9]+) (?:in|to) ([^.0-9]+)"#, query), let amount = m[1].flatMap(Double.init),
+        guard let m = match(#".*?([\d.,]*\d) ([^.0-9]+) (?:in|to) ([^.0-9]+)"#, query), let amount = m[1].flatMap(parseNumber),
               let from = m[2].flatMap(code), let to = m[3].flatMap(code) else { return nil }
         return Conversion(amount: amount, from: from, to: to)
     }

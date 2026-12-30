@@ -151,14 +151,9 @@ enum Autocomplete {
         guard let backend = backends.first(where: { $0.name == backend }) else { return [] }
         let key = "complete \(backend.name) \(locale) \(query)"
         if let known = await EngineCache.shared.get(key) { return known.split(separator: "\n").map(String.init) }
-        let answer = try? await withThrowingTaskGroup(of: String.self) { group in
-            // Wikimedia asks API clients to name themselves
-            let headers = backend.name == "wikipedia" ? ["User-Agent": HTTPClient.honest] : [:]
-            group.addTask { try await HTTPClient().get(backend.url(query.percentEncoded, locale), headers: headers).text }
-            group.addTask { try await Task.sleep(for: .seconds(3)); throw EngineError.timeout }
-            defer { group.cancelAll() }
-            return try await group.next()!
-        }
+        // Wikimedia asks API clients to name themselves
+        let headers = backend.name == "wikipedia" ? ["User-Agent": HTTPClient.honest] : [:]
+        let answer = try? await withTimeout(3) { try await HTTPClient().get(backend.url(query.percentEncoded, locale), headers: headers).text }
         let words = answer.map(backend.parse)?.map(\.collapsed).filter { !$0.isEmpty } ?? []
         if !words.isEmpty { await EngineCache.shared.set(key, words.joined(separator: "\n"), seconds: 600) }
         return words

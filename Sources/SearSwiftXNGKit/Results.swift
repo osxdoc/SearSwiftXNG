@@ -144,6 +144,8 @@ struct ResultContainer: Sendable {
     var unresponsive: [(engine: String, message: String)] = []
     var timings: [(engine: String, total: Double)] = []
     var paging = false
+    /// Nobody was asked, for example because no active engine can filter by time.
+    var noEngineFits = false
     var redirect: String?
 
     mutating func add(answers new: [Answer]) {

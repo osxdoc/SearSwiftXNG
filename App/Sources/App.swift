@@ -121,7 +121,9 @@ final class Service {
 
     func openInBrowser(_ query: [URLQueryItem]) {
         guard let url else { return }
-        Self.open(query.isEmpty ? url : url.appending(path: "search").appending(queryItems: query))
+        let address = query.isEmpty ? url : url.appending(path: "search").appending(queryItems: query)
+        // URLQueryItem leaves the plus sign as it is, but servers read it as a space
+        Self.open(URL(string: address.absoluteString.replacing("+", with: "%2B")))
     }
 
     /// Addresses come from search engines, so only harmless kinds may open other apps.

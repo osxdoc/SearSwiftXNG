@@ -118,9 +118,36 @@ struct ProtectionTests {
         #expect(await respond("/clear_cookies", link).status == 403)
         #expect(await !saves(respond("/preferences", query: hash, link)))
         // our own pages and typed addresses still can
-        #expect(await saves(respond("/preferences", query: hash)))
+        #expect(await saves(respond("/preferences", query: hash, ["sec-fetch-site": "none"])))
         #expect(await saves(respond("/preferences", method: "POST", ["origin": "null", "sec-fetch-site": "same-origin"])))
         #expect(await saves(respond("/preferences", method: "POST", ["origin": "http://127.0.0.1:8888"])))
+    }
+
+    /// Browsers do not send Sec-Fetch-Site to http://name.local, and a link looks like a typed address there.
+    @Test func otherDevicesNeedTheTokenToChangeSettings() async {
+        let sets = { (r: HTTPResponse) in r.headers.contains { $0.0 == "Set-Cookie" } }
+        let cookie = ["cookie": "language=de"], hash = [("preferences", Preferences().encoded)], token = [("token", Pages.settingsToken)]
+        let preview = await respond("/preferences", query: hash)
+        #expect(!sets(preview) && String(decoding: preview.body, as: UTF8.self).contains("not saved yet"))
+        #expect(await !sets(respond("/preferences", method: "POST", ["origin": "null"])))
+        #expect(await sets(respond("/preferences", method: "POST", query: token, ["origin": "null"])))
+        #expect(await !sets(respond("/clear_cookies", cookie)))
+        #expect(await sets(respond("/clear_cookies", query: token, cookie)))
+        #expect(await !sets(respond("/clear_cookies", query: token, cookie.merging(["origin": "http://evil.example"]) { $1 })))
+    }
+
+    @Test func rejectsLongSignaturesAtOnce() {
+        let long = String(repeating: "a", count: 1 << 20)
+        var signed = true
+        let time = ContinuousClock().measure { signed = Pages.isSigned("https://a.org/", long) }
+        #expect(!signed && time < .seconds(1))
+    }
+
+    @Test func timeLimitEndsWaiting() async {
+        let time = await ContinuousClock().measure {
+            await #expect(throws: EngineError.self) { try await withTimeout(0.1) { try await Task.sleep(for: .seconds(20)) } }
+        }
+        #expect(time < .seconds(5))
     }
 
     @Test func tellsClientsTheirAddress() async throws {

@@ -147,7 +147,9 @@ enum Wikidata {
                 box.imgSrc = thumbnail(String(v)); imagePriority = priority
             case .geo(let p):
                 guard let lat = value(p + "Lat"), let lon = value(p + "Long") else { continue }
-                let zoom = value("P2046").flatMap(Double.init).map { max(0, min(19, Int((19 - 0.688297 * log(226.878 * $0)).rounded()))) } ?? 19
+                // anyone can enter an area of 0 or less, which has no logarithm
+                let area = value("P2046").flatMap(Double.init).flatMap { $0 > 0 && $0.isFinite ? $0 : nil }
+                let zoom = area.map { Int(max(0, min(19, (19 - 0.688297 * log(226.878 * $0)).rounded()))) } ?? 19
                 box.urls.append(.init(title: "OpenStreetMap", url: "https://www.openstreetmap.org/?lat=\(lat)&lon=\(lon)&zoom=\(zoom)&layers=M", entity: p))
             }
         }

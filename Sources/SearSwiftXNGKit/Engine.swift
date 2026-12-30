@@ -219,6 +219,15 @@ struct HTTPClient: Sendable {
     }
 }
 
+func withTimeout<T: Sendable>(_ seconds: Double, _ work: @escaping @Sendable () async throws -> T) async throws -> T {
+    try await withThrowingTaskGroup(of: T.self) { group in
+        group.addTask { try await work() }
+        group.addTask { try await Task.sleep(for: .seconds(seconds)); throw EngineError.timeout }
+        defer { group.cancelAll() }
+        return try await group.next()!
+    }
+}
+
 extension HTTPClient {
     /// An image for the image proxy, 5 MB at most.
     func image(_ url: String) async throws -> (Data, type: String) {

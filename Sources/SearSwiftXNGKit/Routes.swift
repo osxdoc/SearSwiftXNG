@@ -27,6 +27,14 @@ struct Routes: Sendable {
         return ParsedURL(origin).netloc != host
     }
 
+    /// Whether our own page or the user is behind a change of the settings. Browsers only send `Sec-Fetch-Site` to this Mac
+    /// and over HTTPS. Without it nothing tells a link on another website from a typed address, so that needs the token of our page.
+    private static func isTrusted(_ request: HTTPRequest, _ form: [String: String], host: String) -> Bool {
+        if isForeign(request, host: host) { return false }
+        return ["same-origin", "none"].contains(request.headers["sec-fetch-site"]) || form["token"] == Pages.settingsToken
+            || request.headers["origin"].map { ParsedURL($0).netloc == host } == true
+    }
+
     func respond(to request: HTTPRequest) async -> HTTPResponse {
         guard let host = request.headers["host"], Self.isLocal(host: host) else { return HTTPResponse(421, "") }
         let foreign = Self.isForeign(request, host: host)
@@ -53,10 +61,9 @@ struct Routes: Sendable {
             return .redirect("/search" + (args.isEmpty ? "" : "?" + args), status: 308)
         case "/search": return await search(request, context)
         case "/autocompleter": return await autocomplete(request, context.preferences)
-        case "/preferences":
-            if foreign { context.form["preferences_preview_only"] = "true" }
-            return await preferences(request, context)
+        case "/preferences": return await preferences(request, context, trusted: Self.isTrusted(request, form, host: host))
         case "/clear_cookies":
+            guard Self.isTrusted(request, form, host: host) else { return .redirect("/preferences") }
             var response = HTTPResponse.redirect("/")
             for name in request.cookies.keys.sorted() { response.headers.append(("Set-Cookie", "\(name.percentEncoded)=; Max-Age=0; Path=/")) }
             return response
@@ -205,7 +212,7 @@ struct Routes: Sendable {
         return HTTPResponse(type: "application/x-suggestions+json", ([.string(terms), .strings(results), [], [], ["google:suggestrelevance": relevance]] as JSON).data)
     }
 
-    private func preferences(_ request: HTTPRequest, _ context: PageContext) async -> HTTPResponse {
+    private func preferences(_ request: HTTPRequest, _ context: PageContext, trusted: Bool) async -> HTTPResponse {
         var preferences = context.preferences
         let hash = context.form["preferences"] ?? ""
         if hash.isEmpty || context.form["preferences_preview_only"] == "true" {
@@ -213,6 +220,12 @@ struct Routes: Sendable {
             preferences.parse(form: context.form)
         } else if !preferences.parse(encoded: hash) {
             return HTTPResponse(400, Pages(context).preferencesPage(stats: [:]))
+        }
+        guard trusted else {
+            var preview = context
+            preview.preferences = preferences
+            preview.form["preferences_preview_only"] = "true"
+            return HTTPResponse(Pages(preview).preferencesPage(stats: await EngineStatus.shared.stats))
         }
         var response = HTTPResponse.redirect("/")
         for (name, value) in preferences.cookies.sorted(by: { $0.key < $1.key }) {

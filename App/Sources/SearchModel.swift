@@ -35,14 +35,14 @@ final class SearchModel {
         return [.init(name: "q", value: searched.text), .init(name: "categories", value: searched.category)] + (searched.timeRange.map { [.init(name: "time_range", value: $0.rawValue)] } ?? [])
     }
 
-    /// Searches for what is in the search field.
-    func submit() {
+    /// Searches for what is in the search field. Only this opens the page that a search with `!!` leads to, not going back or loading more.
+    func submit(opensPage: Bool = true) {
         let search = Search(text: text.trimmingCharacters(in: .whitespacesAndNewlines), category: category, timeRange: timeRange)
         guard !search.text.isEmpty else { return }
-        if history.indices.contains(position), history[position] == search { return reload() }
+        if history.indices.contains(position), history[position] == search { return run(search, opensPage: opensPage) }
         history = history.prefix(position + 1) + [search]
         position = history.count - 1
-        run(search)
+        run(search, opensPage: opensPage)
     }
 
     func canGo(_ step: Int) -> Bool { history.indices.contains(position + step) }
@@ -61,20 +61,20 @@ final class SearchModel {
     func update() {
         if let searched, searched.category != category || searched.timeRange != timeRange {
             text = searched.text
-            submit()
+            submit(opensPage: false)
         }
     }
 
-    private func run(_ search: Search) {
+    private func run(_ search: Search, opensPage: Bool = false) {
         completing?.cancel()
         completions = []
         (searched, results, response, next, failures, error) = (search, [], nil, nil, [:], nil)
-        ask(SearXNG.Query(search.text, categories: [search.category], language: service.settings.language, timeRange: search.timeRange, safeSearch: service.settings.safeSearch))
+        ask(SearXNG.Query(search.text, categories: [search.category], language: service.settings.language, timeRange: search.timeRange, safeSearch: service.settings.safeSearch), opensPage: opensPage)
     }
 
     func more() { if let next, !isSearching { ask(next) } }
 
-    private func ask(_ query: SearXNG.Query) {
+    private func ask(_ query: SearXNG.Query, opensPage: Bool = false) {
         current += 1
         let mine = current
         isSearching = true
@@ -87,7 +87,7 @@ final class SearchModel {
                 results += query.page == 1 ? new.results : new.results.filter { !known.contains($0.url) }
                 if query.page == 1 { response = new }
                 (next, failures) = (new.next, new.unresponsiveEngines)
-                if let page = new.redirect { Service.open(URL(string: page)) }
+                if opensPage, let page = new.redirect { Service.open(URL(string: page)) }
             } catch {
                 guard mine == current else { return }
                 self.error = error.localizedDescription

@@ -44,7 +44,11 @@ struct Pages {
 
     static func signature(_ url: String) -> String { hex(HMAC<SHA256>.authenticationCode(for: Data(url.utf8), using: secret)) }
 
+    /// Shows that a change of the settings comes from our own page, other websites can not read it.
+    static let settingsToken = signature("settings")
+
     static func isSigned(_ url: String, _ signature: String) -> Bool {
+        guard signature.utf8.count == 64 else { return false }
         let bytes = stride(from: 0, to: signature.utf8.count - 1, by: 2).compactMap { UInt8(signature.dropFirst($0).prefix(2), radix: 16) }
         return HMAC<SHA256>.isValidAuthenticationCode(bytes, authenticating: Data(url.utf8), using: secret)
     }
@@ -199,7 +203,7 @@ struct Pages {
             list += article(result, index: i + 1, query: query.query)
         }
         if previous != nil { list += "</div>" }
-        if results.isEmpty, container.answers.isEmpty { list = noResults(page: query.pageno) }
+        if results.isEmpty, container.answers.isEmpty { list = noResults(query, container) }
 
         let suggestions = container.suggestions.isEmpty ? "" : """
         <div id="suggestions" role="complementary" aria-labelledby="suggestions-title"><details class="sidebar-collapsible"><summary class="title" id="suggestions-title">Suggestions</summary><ul class="wrapper">
@@ -248,7 +252,8 @@ struct Pages {
 
     private func pagination(_ typed: String, _ query: SearchQuery, hasResults: Bool, data: [String: [String: String]], form: (String, String) -> String) -> String {
         let data = data.sorted { $0.key < $1.key }.flatMap { engine, values in values.sorted { $0.key < $1.key }.map { hidden("engine_data-\(engine)-\($0.key)", $0.value) } }.joined()
-        let page = { (n: Int) in hidden("q", typed) + hidden("pageno", String(n)) + data }
+        // engines mean the next page with it
+        let page = { (n: Int) in hidden("q", typed) + hidden("pageno", String(n)) + (n == query.pageno + 1 ? data : "") }
         let first = query.pageno > 5 ? query.pageno - 4 : 1
         return """
         <nav id="pagination" role="navigation">
@@ -260,13 +265,16 @@ struct Pages {
         """
     }
 
-    private func noResults(page: Int) -> String {
-        let tips = page == 1
+    private func noResults(_ query: SearchQuery, _ container: ResultContainer) -> String {
+        let page = query.pageno, noTimeRange = container.noEngineFits && query.timeRange != nil && page == 1
+        let tips = noTimeRange
+            ? ["Choose \"Anytime\" (above).", "Turn on engines with a time range in the preferences: <a href=\"/preferences\">/preferences</a>"]
+            : page == 1
             ? ["Refresh the page.", "Search for another query or select another category (above).", "Change the search engine used in the preferences: <a href=\"/preferences\">/preferences</a>"]
             : ["Search for another query or select another category.", "Go back to the previous page using the previous page button."]
         return """
         <div class="dialog-error-block" role="alert"><p><strong>\(page == 1 ? "Sorry!" : "")</strong></p>
-        <p>\(page == 1 ? "No results were found." : "There are no more results.") You can try to:</p><ul>\(tips.map { "<li>\($0)</li>" }.joined())</ul></div>
+        <p>\(noTimeRange ? "None of the active search engines here can filter by time." : page == 1 ? "No results were found." : "There are no more results.") You can try to:</p><ul>\(tips.map { "<li>\($0)</li>" }.joined())</ul></div>
         """
     }
 
@@ -556,15 +564,15 @@ struct Pages {
         <tr class="pref-group"><th scope="colgroup" colspan="5">This is the list of the instant answering modules.</th></tr>\(special)
         <tr class="pref-group"><th scope="colgroup" colspan="5">This is the list of plugins.</th></tr>\(queryPlugins)</table></div>
         """
-        let preview = context.form["preferences_preview_only"] == "true" ? "<div class=\"dialog-warning-block\"><p>This is a preview of the settings used by the 'Search URL' you used to get here.</p><ul><li>Press save to copy these preferences to your browser.</li><li>Click here to view your browser preferences instead: <a href=\"/preferences\">/preferences</a></li></ul></div>" : ""
+        let preview = context.form["preferences_preview_only"] == "true" ? "<div class=\"dialog-warning-block\"><p>This is a preview of the settings from the address or page that brought you here. They are not saved yet.</p><ul><li>Press save to copy these preferences to your browser.</li><li>Click here to view your browser preferences instead: <a href=\"/preferences\">/preferences</a></li></ul></div>" : ""
 
         return frame("preferences", header: true, """
         <h1>Preferences</h1>\(preview)
-        <form id="search_form" method="post" action="/preferences" autocomplete="off"><div class="tabs" role="tablist">
+        <form id="search_form" method="post" action="/preferences" autocomplete="off">\(hidden("token", Self.settingsToken))<div class="tabs" role="tablist">
         \(tab("maintab", "general", "General", checked: true, general))\(tab("maintab", "ui", "User interface", interface))\(tab("maintab", "privacy", "Privacy", privacy))
         \(tab("maintab", "engines", "Engines", enginesTab))\(tab("maintab", "query", "Special Queries", queries))\(tab("maintab", "cookies", "Cookies", cookieTab))</div>
         <p class="small_font">These settings are stored in your cookies. This allows us not to store this data about you.<br>These cookies serve your sole convenience; we don't use them to track you.</p>
-        <input type="submit" value="Save"><div class="right preferences_back"><a href="/clear_cookies">Reset defaults</a></div><div class="right preferences_back"><a href="/">Back</a></div>
+        <input type="submit" value="Save"><div class="right preferences_back"><a href="/clear_cookies?token=\(Self.settingsToken)">Reset defaults</a></div><div class="right preferences_back"><a href="/">Back</a></div>
         </form>
         """)
     }
