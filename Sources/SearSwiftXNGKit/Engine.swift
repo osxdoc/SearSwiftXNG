@@ -200,8 +200,9 @@ struct HTTPClient: Sendable {
         guard data.count <= limit else { throw EngineError.api }
         let result = HTTPResult(data: data, status: response.statusCode, url: response.url ?? target,
                                 type: response.value(forHTTPHeaderField: "Content-Type") ?? "")
-        // Anubis, a bot check used by many open source projects, comes with status 200
-        if result.type.hasPrefix("text/html"), result.text.contains("id=\"anubis_challenge\"") { throw EngineError.captcha() }
+        // Anubis, a bot check used by many open source projects, comes with status 200.
+        // It comes and goes, so the first pause is short.
+        if result.type.hasPrefix("text/html"), result.text.contains("id=\"anubis_challenge\"") { throw EngineError.captcha(suspend: 600) }
         if result.status >= 400, !allow.contains(result.status) {
             // Cloudflare and reCAPTCHA challenges come with an error status
             if [403, 429, 503].contains(result.status), result.text.contains("cf-challenge") || result.text.contains("/cdn-cgi/challenge-platform/") || result.text.contains("https://www.google.com/recaptcha/") {

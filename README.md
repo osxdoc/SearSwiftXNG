@@ -165,7 +165,7 @@ Search engines block clients that ask too often. The app therefore asks as littl
 
 - Answers are kept in memory for 10 minutes, empty ones for a minute. Reloading, going back and exporting do not ask again.
 - Each search engine company gets 20 requests at once, then one every 2 seconds. Further ones are answered with "too many searches".
-- An engine that refuses is left alone for 3 minutes, a CAPTCHA for up to an hour, twice as long each time it happens again. `Retry-After` is respected.
+- An engine that refuses is left alone for 3 minutes, after an Anubis or DuckDuckGo bot check for 10 minutes, twice as long each time it happens again, up to an hour. Most other CAPTCHAs pause it for an hour at once. `Retry-After` is respected.
 
 This makes blocks rare but can not rule them out. The app does not try to get around them.
 

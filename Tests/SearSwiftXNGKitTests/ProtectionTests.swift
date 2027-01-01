@@ -68,6 +68,22 @@ struct ProtectionTests {
         #expect(await status.refusal(e, now: now + 6) == nil)
     }
 
+    @Test func anubisStartsWithAShortPause() async throws {
+        let port = freePort()
+        let server = try HTTPServer(port: port, network: false) { _ in HTTPResponse(type: "text/html", Data(#"<script id="anubis_challenge">{}</script>"#.utf8)) }
+        try await server.start()
+        defer { server.stop() }
+        let error = try #require(await #expect(throws: EngineError.self) { try await HTTPClient().get("http://127.0.0.1:\(port)/") })
+        let status = EngineStatus(), e = engine("a")
+        var now = Date.now
+        for pause in [600.0, 1200, 2400, 3600, 3600] {
+            await status.failed(e, error, now: now)
+            #expect(await status.refusal(e, now: now + pause - 1) == "CAPTCHA")
+            now += pause + 1
+            #expect(await status.refusal(e, now: now) == nil)
+        }
+    }
+
     @Test func respectsRetryAfter() {
         #expect(EngineError.tooManyRequests(retryAfter: 900).suspension == 900)
         #expect(EngineError.tooManyRequests(retryAfter: 1).suspension == 180)
