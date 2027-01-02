@@ -163,7 +163,8 @@ enum Autocomplete {
             return []
         }
         let words = backend.parse(answer).map(\.collapsed).filter { !$0.isEmpty }
-        if !words.isEmpty { await EngineCache.shared.set(key, words.joined(separator: "\n"), seconds: 600) }
+        // Suggestions reveal what was typed, so they stay in memory only.
+        if !words.isEmpty { await EngineCache.shared.set(key, words.joined(separator: "\n"), seconds: 600, persistent: false) }
         return words
     }
 }

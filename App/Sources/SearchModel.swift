@@ -100,7 +100,8 @@ final class SearchModel {
     func complete() {
         completing?.cancel()
         let typed = text
-        guard typed.count > 1, typed != searched?.text, !service.settings.autocomplete.isEmpty else { return completions = [] }
+        // SearXNG's autocomplete_min: short fragments are not worth a request to the provider.
+        guard typed.count >= 4, typed != searched?.text, !service.settings.autocomplete.isEmpty else { return completions = [] }
         completing = Task {
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { return }

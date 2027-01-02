@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Network
 import Synchronization
 import Testing
 @testable import SearSwiftXNGKit
@@ -68,6 +69,48 @@ struct ProtectionTests {
         for i in 0..<250 { await cache.set(e, EngineRequest(query: "\(i)"), EngineOutput(results: [SearchResult(url: "u", title: "t")]), now: now + Double(i) / 1000) }
         #expect(await cache.get(e, EngineRequest(query: "0"), now: now + 1) == nil)
         #expect(await cache.get(e, EngineRequest(query: "249"), now: now + 1) != nil)
+    }
+
+    @Test func keepsEngineTokensBetweenLaunches() async throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "engine-cache-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let key = "query with private words", cache = EngineCache(fileURL: file)
+        await cache.set(key, "token", seconds: 60)
+        #expect(await cache.get(key) == "token")
+        #expect(await EngineCache(fileURL: file).get(key) == "token")
+        let stored = String(decoding: try Data(contentsOf: file), as: UTF8.self)
+        #expect(!stored.contains(key))
+
+        await cache.set("volatile", "value", seconds: 60, persistent: false)
+        #expect(await cache.get("volatile") == "value")
+        let reloaded = EngineCache(fileURL: file)
+        #expect(await reloaded.get("volatile") == nil)
+        #expect(await reloaded.get(key) == "token")
+    }
+
+    @Test func retriesAfterConnectionDrop() async throws {
+        let port = freePort(), queue = DispatchQueue(label: "connection drop"), listener = try NWListener(using: .tcp, on: NWEndpoint.Port(rawValue: port)!)
+        let attempts = Mutex(0)
+        listener.newConnectionHandler = { connection in
+            let attempt = attempts.withLock { $0 += 1; return $0 }
+            connection.start(queue: queue)
+            if attempt == 1 {
+                connection.cancel()
+            } else {
+                connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { _, _, _, _ in
+                    let response = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+                    connection.send(content: Data(response.utf8), contentContext: .finalMessage, completion: .contentProcessed { _ in connection.cancel() })
+                }
+            }
+        }
+        let states = AsyncStream<NWListener.State> { continuation in listener.stateUpdateHandler = { continuation.yield($0) } }
+        listener.start(queue: queue)
+        for await state in states {
+            if case .ready = state { break }
+        }
+        defer { listener.cancel() }
+        #expect(try await HTTPClient().get("http://127.0.0.1:\(port)/").text == "ok")
+        #expect(attempts.withLock { $0 } == 2)
     }
 
     @Test func limitsRequestsPerHost() async {
@@ -163,6 +206,11 @@ struct ProtectionTests {
         #expect(EngineError.tooManyRequests(retryAfter: 900).suspension == 900)
         #expect(EngineError.tooManyRequests(retryAfter: 1).suspension == 180)
         #expect(EngineError.tooManyRequests().suspension == 180)
+    }
+
+    @Test func namesItselfWithAContactToServices() {
+        #expect(HTTPClient.honest.hasPrefix("SearSwiftXNG/"))
+        #expect(HTTPClient.honest.contains("https://github.com/osxdoc/SearSwiftXNG"))
     }
 
     @Test func enginesOfOneCompanyShareTheirPause() {

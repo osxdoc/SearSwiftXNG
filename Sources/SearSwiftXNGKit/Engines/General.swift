@@ -34,7 +34,7 @@ enum DuckDuckGo {
         form += "&" + formEncode(["kl": region, "df": range])
         let response = try await request.http.get(endpoint, headers: ["Referer": endpoint], cookies: ["kl": region, "df": range ?? ""], form: form)
         let (output, vqd) = try parse(response.html())
-        if let vqd { await EngineCache.shared.set("vqd " + query, vqd) }
+        if let vqd { await EngineCache.shared.set("vqd " + query, vqd, seconds: 7200) }
         return output
     }
 
@@ -66,7 +66,7 @@ enum DuckDuckGo {
             if token == nil {
                 let page = try await request.http.get("https://duckduckgo.com/?" + formEncode(["q": request.query, "iar": "images", "t": "h_"]))
                 token = page.text.between("vqd=\"", "\"").map(String.init)
-                if let token { await EngineCache.shared.set(key, token) }
+                if let token { await EngineCache.shared.set(key, token, seconds: 7200) }
             }
             guard let token else { throw EngineError.captcha(suspend: 0) }
             let region = traits.region(request.locale) ?? "wt-wt"
@@ -103,15 +103,34 @@ enum Startpage {
     private static let base = "https://www.startpage.com"
 
     static func search(_ kind: String, _ request: EngineRequest) async throws -> EngineOutput {
-        var code = await EngineCache.shared.get("startpage sc")
-        if code == nil {
-            let home = try await request.http.get(base + "/")
-            try rejectChallenge(home)
-            code = try home.html().first("//form[@id='search']//input[@name='sc']/@value")?.raw
-            if let code { await EngineCache.shared.set("startpage sc", code) }
+        while true {
+            let cached = await EngineCache.shared.get("startpage sc")
+            let code: String
+            if let cached {
+                code = cached
+            } else {
+                let home = try await request.http.get(base + "/")
+                try rejectChallenge(home)
+                guard let fresh = try home.html().first("//form[@id='search']//input[@name='sc']/@value")?.raw else { throw EngineError.captcha() }
+                code = fresh
+                await EngineCache.shared.set("startpage sc", code)
+            }
+            do {
+                return try await query(kind, request, code: code)
+            } catch let error as EngineError {
+                // the code may have expired. Without this the same one would fail again after every pause.
+                switch error {
+                case .accessDenied, .captcha, .anubis, .parsing: await EngineCache.shared.remove("startpage sc")
+                default: break
+                }
+                // A cached code can expire between searches. Try once with a fresh one instead of failing the search.
+                if cached != nil, case .accessDenied = error { continue }
+                throw error
+            }
         }
-        guard let code else { throw EngineError.captcha() }
+    }
 
+    private static func query(_ kind: String, _ request: EngineRequest, code: String) async throws -> EngineOutput {
         let filter = ["none", "moderate", "heavy"][request.safesearch]
         let language = request.locale == "all" ? "english" : traits.language(request.locale)
         let region = request.locale == "all" ? "en_US" : traits.region(request.locale)
@@ -126,18 +145,9 @@ enum Startpage {
             "language": language, "language_ui": language, "search_results_region": region,
         ]
         let cookie = settings.compactMap { key, value in value.map { "\(key)EEE\($0)" } }.joined(separator: "N1N")
-        do {
-            let response = try await request.http.get(base + "/sp/search", headers: ["Origin": base, "Referer": base + "/"], cookies: ["preferences": cookie], form: form)
-            try rejectChallenge(response)
-            return try parse(response.text, kind: kind)
-        } catch let error as EngineError {
-            // the code may have expired. Without this the same one would fail again after every pause.
-            switch error {
-            case .accessDenied, .captcha, .anubis, .parsing: await EngineCache.shared.remove("startpage sc")
-            default: break
-            }
-            throw error
-        }
+        let response = try await request.http.get(base + "/sp/search", headers: ["Origin": base, "Referer": base + "/"], cookies: ["preferences": cookie], form: form)
+        try rejectChallenge(response)
+        return try parse(response.text, kind: kind)
     }
 
     private static func rejectChallenge(_ response: HTTPResult) throws(EngineError) {

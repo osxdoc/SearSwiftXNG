@@ -164,7 +164,9 @@ Of the engines that SearXNG has switched off, these are missing. Not every one o
 Search engines block clients that ask too often. The app therefore asks as little as possible:
 
 - Answers are kept in memory for 10 minutes, empty ones for a minute. Reloading, going back and exporting do not ask again. Concurrent identical searches with the same timeout share one request.
-- Autocomplete reuses cached suggestions during a search pause and skips new requests to that provider. A refusal from the suggestions endpoint pauses suggestions separately.
+- Autocomplete waits for four characters, reuses cached suggestions during a search pause and skips new requests to that provider. A refusal from the suggestions endpoint pauses suggestions separately.
+- Tokens that engines need again later, for example Startpage's code or DuckDuckGo's continuation token, survive a restart in the system cache. Only hashed keys are written, never search terms; suggestions stay in memory only.
+- If a server closes the connection or is briefly unreachable, a request is tried once more before the engine counts as failed.
 - Each search engine company gets 20 requests at once, then one every 2 seconds. Further ones are answered with "too many searches".
 - Anubis proof-of-work challenges are solved up to difficulty 4, and the short-lived cookie is reused for four minutes.
 - An engine that refuses is left alone for 3 minutes, after an unsolved Anubis or DuckDuckGo bot check for 10 minutes, twice as long each time it happens again, up to an hour. Most other CAPTCHAs pause it for an hour at once. `Retry-After` is respected.

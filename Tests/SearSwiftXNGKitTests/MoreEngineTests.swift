@@ -4,6 +4,7 @@ import Testing
 @testable import SearSwiftXNGKit
 
 /// The engines that are off by default, from the request to the results, without the internet.
+@Suite(.serialized)
 struct MoreEngineTests {
     struct Case: Sendable, CustomTestStringConvertible {
         var engine: String, url: String, title: String, answer: String
@@ -191,6 +192,33 @@ struct MoreEngineTests {
         await EngineCache.shared.remove("startpage sc")
         for _ in 1...2 { await #expect(throws: EngineError.self) { try await Startpage.search("web", request) } }
         #expect(homes.withLock { $0 } == 2)
+
+        // An expired cached code is replaced without failing the search.
+        let retryHomes = Mutex(0), searches = Mutex(0)
+        var retry = EngineRequest(query: "q")
+        let resultPage = #"<script>React.createElement(UIStartpage.AppSerpWeb, {"render":{"presenter":{"regions":{"mainline":[{"display_type":"web-google","results":[{"clickUrl":"https://a.org/","title":"A","description":"text"}]}]}}}})</script>"#
+        retry.http.stub = { sent in
+            let path = sent.url!.path
+            if path == "/" {
+                retryHomes.withLock { $0 += 1 }
+                return HTTPResult(data: Data("<form id='search'><input name='sc' value='new'></form>".utf8), status: 200, url: sent.url!, type: "text/html")
+            }
+            if path == "/sp/search" {
+                searches.withLock { $0 += 1 }
+                let body = sent.httpBody.map { String(decoding: $0, as: UTF8.self) } ?? ""
+                if body.contains("sc=old") {
+                    return HTTPResult(data: Data(), status: 200, url: URL(string: "https://www.startpage.com/error-pages/x")!, type: "text/html")
+                }
+                return HTTPResult(data: Data(resultPage.utf8), status: 200, url: sent.url!, type: "text/html")
+            }
+            return HTTPResult(data: Data(), status: 404, url: sent.url!, type: "")
+        }
+        await EngineCache.shared.set("startpage sc", "old")
+        let output = try await Startpage.search("web", retry)
+        #expect(output.results.map(\.title) == ["A"])
+        #expect(retryHomes.withLock { $0 } == 1)
+        #expect(searches.withLock { $0 } == 2)
+        await EngineCache.shared.remove("startpage sc")
     }
 
     @Test func botChecksAreNotSolved() async {

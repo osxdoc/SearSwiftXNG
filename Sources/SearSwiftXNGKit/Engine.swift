@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Synchronization
 
@@ -187,13 +188,16 @@ private final class SizeLimit: NSObject, URLSessionTaskDelegate, Sendable {
 struct HTTPClient: Sendable {
     static let browser = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
     /// For APIs that ask clients to name themselves. Must not contain anything about the user.
-    static let honest = "SearSwiftXNG/" + SearXNG.version
+    /// Wikimedia and others rate limit clients that do not give a way to reach them.
+    static let honest = "SearSwiftXNG/" + SearXNG.version + " (https://github.com/osxdoc/SearSwiftXNG)"
 
     private static let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.httpCookieStorage = nil
         config.httpShouldSetCookies = false
         config.urlCache = nil
+        // Matches the 20 requests per host that EngineStatus lets through at once.
+        config.httpMaximumConnectionsPerHost = 20
         config.timeoutIntervalForRequest = 30
         return URLSession(configuration: config)
     }()
@@ -258,12 +262,8 @@ struct HTTPClient: Sendable {
         }
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
 
-        let guardian = SizeLimit(limit, followRedirects: followRedirects)
-        let (data, response): (Data, URLResponse)
         if let stub { return stub(request) }
-        do {
-            (data, response) = try await Self.session.data(for: request, delegate: guardian)
-        } catch where guardian.exceeded.withLock({ $0 }) { throw EngineError.api }
+        let (data, response) = try await Self.load(request, limit: limit, followRedirects: followRedirects)
         guard let response = response as? HTTPURLResponse else { throw EngineError.connection }
         guard data.count <= limit else { throw EngineError.api }
         var responseHeaders: [String: String] = [:]
@@ -279,6 +279,25 @@ struct HTTPClient: Sendable {
         }
         return HTTPResult(data: data, status: response.statusCode, url: response.url ?? target,
                           type: response.value(forHTTPHeaderField: "Content-Type") ?? "", headers: responseHeaders)
+    }
+
+    /// Sends the request and retries once if the server closed the connection or was temporarily unreachable.
+    private static func load(_ request: URLRequest, limit: Int, followRedirects: Bool, retry: Bool = true) async throws -> (Data, URLResponse) {
+        let guardian = SizeLimit(limit, followRedirects: followRedirects)
+        do {
+            return try await session.data(for: request, delegate: guardian)
+        } catch where guardian.exceeded.withLock({ $0 }) {
+            throw EngineError.api
+        } catch let error as URLError where retry && !Task.isCancelled && isConnectionDrop(error) {
+            return try await load(request, limit: limit, followRedirects: followRedirects, retry: false)
+        }
+    }
+
+    private static func isConnectionDrop(_ error: URLError) -> Bool {
+        switch error.code {
+        case .networkConnectionLost, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .secureConnectionFailed: true
+        default: false
+        }
     }
 }
 
@@ -301,17 +320,76 @@ extension HTTPClient {
 }
 
 /// Small values that engines need again for the next page, for example cursors.
+/// Tokens are kept across launches; keys and search terms are hashed and not written to disk.
 actor EngineCache {
-    static let shared = EngineCache()
-    private var values: [String: (value: String, expires: Date)] = [:]
+    private struct Entry: Codable {
+        let value: String
+        let expires: Double
+        let persistent: Bool
+    }
 
-    func get(_ key: String) -> String? { values[key].flatMap { $0.expires > .now ? $0.value : nil } }
+    private static let isTesting = {
+        let env = ProcessInfo.processInfo.environment
+        let name = ProcessInfo.processInfo.processName
+        return env["XCTestConfigurationFilePath"] != nil || env["XCTestSessionIdentifier"] != nil
+            || name.contains("swiftpm-testing-helper") || name.contains("xctest") || Bundle.main.bundlePath.hasSuffix(".xctest")
+    }()
 
-    func remove(_ key: String) { values[key] = nil }
+    private static let defaultFile: URL? = {
+        guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+        return caches.appending(path: "SearSwiftXNG/engine-cache.json")
+    }()
 
-    func set(_ key: String, _ value: String, seconds: Double = 3600) {
-        if values.count > 1000 { values = values.filter { $0.value.expires > .now } }
-        values[key] = (value, .now + seconds)
+    static let shared = EngineCache(fileURL: isTesting ? nil : defaultFile)
+
+    private let fileURL: URL?
+    private var values: [String: Entry] = [:]
+
+    init(fileURL: URL? = nil) {
+        self.fileURL = fileURL
+        guard let fileURL, let data = try? Data(contentsOf: fileURL),
+              let stored = try? JSONDecoder().decode([String: Entry].self, from: data) else { return }
+        let now = Date.now.timeIntervalSince1970
+        values = stored.filter { $0.value.expires > now }
+    }
+
+    /// Keys can contain search terms, so the file only sees their hashes.
+    private static func key(_ key: String) -> String {
+        hex(SHA256.hash(data: Data(key.utf8)))
+    }
+
+    private func save() {
+        guard let fileURL else { return }
+        do {
+            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let stored = values.filter { $0.value.persistent }
+            try JSONEncoder().encode(stored).write(to: fileURL, options: .atomic)
+        } catch {
+            // A read-only or full cache directory must not break searching.
+        }
+    }
+
+    func get(_ key: String) -> String? {
+        let k = Self.key(key)
+        guard let entry = values[k], entry.expires > Date.now.timeIntervalSince1970 else {
+            if values.removeValue(forKey: k) != nil { save() }
+            return nil
+        }
+        return entry.value
+    }
+
+    func remove(_ key: String) {
+        if values.removeValue(forKey: Self.key(key)) != nil { save() }
+    }
+
+    func set(_ key: String, _ value: String, seconds: Double = 3600, persistent: Bool = true) {
+        let now = Date.now.timeIntervalSince1970
+        values = values.filter { $0.value.expires > now }
+        if values.count > 1000, let soonest = values.min(by: { $0.value.expires < $1.value.expires })?.key { values[soonest] = nil }
+        let k = Self.key(key)
+        let wasPersistent = values[k]?.persistent == true
+        values[k] = Entry(value: value, expires: now + seconds, persistent: persistent)
+        if persistent || wasPersistent { save() }
     }
 }
 
