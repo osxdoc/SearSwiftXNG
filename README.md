@@ -43,7 +43,7 @@ The whole search runs inside your app, on iPhone, iPad and Mac. It asks the sear
 In Xcode: File > Add Package Dependencies, then enter `https://github.com/osxdoc/SearSwiftXNG`. In a `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/osxdoc/SearSwiftXNG", from: "1.4.0")
+.package(url: "https://github.com/osxdoc/SearSwiftXNG", from: "1.5.0")
 // in the target:
 .product(name: "SearSwiftXNGKit", package: "SearSwiftXNG")
 ```

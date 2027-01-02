@@ -5,7 +5,7 @@ import Foundation
 ///     let response = try await SearXNG.search(.init("swift", categories: ["it"]))
 ///     for result in response.results { print(result.title, result.url) }
 public enum SearXNG {
-    static let version = "1.4.0"
+    static let version = "1.5.0"
     /// The AGPL gives everyone who uses the server over a network the right to its source code.
     /// Change this if you publish a modified version.
     static let sourceURL = "https://github.com/osxdoc/SearSwiftXNG"
