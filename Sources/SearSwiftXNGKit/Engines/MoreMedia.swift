@@ -92,16 +92,7 @@ let moreMediaEngines: [Engine] = [
             IconLists.result("https://cdn.jsdelivr.net/npm/lucide-static/icons/\(name).svg", name, tags.texts.joined(separator: ", "))
         }
     }),
-    optional("magnific", "mag", ["stock images"], "https://www.magnific.com", paging: true) { request in
-        let args = formEncode(["term": request.query, "filters[ai-generated][excluded]": "1", "page": String(request.pageno), "locale": "en", "filters[license]": "free"])
-        let response = try await request.http.get("https://www.magnific.com/api/regular/search?" + args, headers: ["Referer": "https://www.magnific.com/search"])
-        // SearXNG solves the bot check that comes as a page, we do not
-        if response.type.hasPrefix("text/html") { throw EngineError.captcha() }
-        return try EngineOutput(results: response.json()["items"].array.map { item in
-            let preview = item["preview"]
-            return imageResult(url: item["url"].text, title: item["name"].text, image: preview["url"].text, thumbnail: preview["url"].text, resolution: "\(preview["width"].text)x\(preview["height"].text)")
-        })
-    },
+    optional("magnific", "mag", ["stock images"], "https://www.magnific.com", paging: true, Magnific.search),
     optional("material icons", "mi", ["images", "icons"], "https://fonts.google.com/icons", timeout: 6,
              IconLists.search("https://fonts.google.com/metadata/icons?key=material_symbols&incomplete=true", skip: 5) { json, words in
         let filled = words.contains { $0 == "fill" || $0 == "filled" }, words = words.filter { $0 != "fill" && $0 != "filled" }

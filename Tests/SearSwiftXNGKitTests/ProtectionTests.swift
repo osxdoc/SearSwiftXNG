@@ -202,6 +202,78 @@ struct ProtectionTests {
         #expect(Anubis.proof(randomData: "abc", difficulty: 5) == nil)
     }
 
+    @Test func solvesAnubisPreactChallenge() async throws {
+        let port = freePort(), url = "http://127.0.0.1:\(port)/"
+        let seen = Mutex<[HTTPRequest]>([])
+        let redirect = "/.within.website/x/cmd/anubis/api/pass-challenge?id=preact-1&redir=\(url.percentEncoded)&marker=keep"
+        let challenge = "<script id=\"anubis_challenge\" type=\"application/json\">{\"rules\":{\"algorithm\":\"preact\",\"difficulty\":1},\"challenge\":{\"id\":\"preact-1\",\"randomData\":\"preact-challenge\",\"method\":\"preact\",\"difficulty\":1}}</script><script id=\"preact_info\" type=\"application/json\">{\"redir\":\"\(redirect)\",\"challenge\":\"preact-challenge\",\"difficulty\":1}</script>"
+        let server = try HTTPServer(port: port, network: false) { request in
+            seen.withLock { $0.append(request) }
+            if request.path == "/.within.website/x/cmd/anubis/api/pass-challenge" {
+                let query = Dictionary(request.query) { first, _ in first }
+                let result = hex(SHA256.hash(data: Data("preact-challenge".utf8)))
+                guard query["result"] == result, query["marker"] == "keep",
+                      request.cookies["anubis-cookie-verification"] == "preact-verify" else { return HTTPResponse(403, "") }
+                var response = HTTPResponse(302, "")
+                response.headers.append(("Location", url))
+                response.headers.append(("Set-Cookie", "test-anubis-auth=preact-token; Path=/; HttpOnly"))
+                return response
+            }
+            guard request.cookies["test-anubis-auth"] == "preact-token" else {
+                var response = HTTPResponse(type: "text/html", challenge)
+                response.headers.append(("Set-Cookie", "anubis-cookie-verification=preact-verify; Path=/"))
+                return response
+            }
+            return HTTPResponse(type: "text/html", "ok")
+        }
+        try await server.start()
+        defer { server.stop() }
+        await AnubisCookies.shared.remove(for: URL(string: url)!)
+        #expect(try await HTTPClient().get(url).text == "ok")
+        #expect(seen.withLock { $0 }.filter { $0.path == "/.within.website/x/cmd/anubis/api/pass-challenge" }.count == 1)
+        await AnubisCookies.shared.remove(for: URL(string: url)!)
+    }
+
+    @Test func solvesAnubisMetarefreshChallenge() async throws {
+        let port = freePort(), url = "http://127.0.0.1:\(port)/"
+        let seen = Mutex<[HTTPRequest]>([])
+        let challenge = #"<script id="anubis_challenge" type="application/json">{"rules":{"algorithm":"metarefresh","difficulty":1},"challenge":{"id":"meta-1","randomData":"meta-random","method":"metarefresh","difficulty":1}}</script>"#
+        let server = try HTTPServer(port: port, network: false) { request in
+            seen.withLock { $0.append(request) }
+            if request.path == "/.within.website/x/cmd/anubis/api/pass-challenge" {
+                let query = Dictionary(request.query) { first, _ in first }
+                guard query["id"] == "meta-1", query["challenge"] == "meta-random", query["redir"] == url,
+                      request.cookies["anubis-cookie-verification"] == "meta-verify" else { return HTTPResponse(403, "") }
+                var response = HTTPResponse(302, "")
+                response.headers.append(("Location", url))
+                response.headers.append(("Set-Cookie", "test-anubis-auth=meta-token; Path=/; HttpOnly"))
+                return response
+            }
+            guard request.cookies["test-anubis-auth"] == "meta-token" else {
+                var response = HTTPResponse(type: "text/html", challenge)
+                response.headers.append(("Set-Cookie", "anubis-cookie-verification=meta-verify; Path=/"))
+                return response
+            }
+            return HTTPResponse(type: "text/html", "ok")
+        }
+        try await server.start()
+        defer { server.stop() }
+        await AnubisCookies.shared.remove(for: URL(string: url)!)
+        #expect(try await HTTPClient().get(url).text == "ok")
+        #expect(seen.withLock { $0 }.filter { $0.path == "/.within.website/x/cmd/anubis/api/pass-challenge" }.count == 1)
+        await AnubisCookies.shared.remove(for: URL(string: url)!)
+    }
+
+    @Test func rejectsUnknownAnubisMethodsAndHighMetarefreshDifficulty() {
+        let unknown = #"<script id="anubis_challenge" type="application/json">{"rules":{"algorithm":"wasm","difficulty":1},"challenge":{"id":"x","randomData":"abc","method":"wasm"}}</script>"#
+        let hard = #"<script id="anubis_challenge" type="application/json">{"rules":{"algorithm":"metarefresh","difficulty":3},"challenge":{"id":"x","randomData":"abc","method":"metarefresh"}}</script>"#
+        let url = URL(string: "http://example.test/")!
+        for html in [unknown, hard] {
+            let result = HTTPResult(data: Data(html.utf8), status: 200, url: url, type: "text/html")
+            #expect(throws: EngineError.self) { try Anubis.parse(result) }
+        }
+    }
+
     @Test func respectsRetryAfter() {
         #expect(EngineError.tooManyRequests(retryAfter: 900).suspension == 900)
         #expect(EngineError.tooManyRequests(retryAfter: 1).suspension == 180)

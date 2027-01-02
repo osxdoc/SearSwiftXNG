@@ -221,7 +221,45 @@ struct MoreEngineTests {
         await EngineCache.shared.remove("startpage sc")
     }
 
-    @Test func botChecksAreNotSolved() async {
+    @Test func magnificSolvesItsArithmeticChallenge() async throws {
+        await EngineCache.shared.remove("magnific ak_bmsc")
+        let searches = Mutex(0), verifies = Mutex(0)
+        let verifyBody = Mutex(""), verifyCookie = Mutex("")
+        var request = EngineRequest(query: "cat")
+        let page = #"<html><script>"bm-verify": "verify-token"; var i = 12; var j = i + Number("30");</script></html>"#
+        let answer = #"{"items":[{"name":"Cat","url":"https://a.org/cat","preview":{"url":"https://a.org/cat.jpg","width":8,"height":6}}]}"#
+        request.http.stub = { sent in
+            let path = sent.url!.path
+            if path == "/api/regular/search" {
+                searches.withLock { $0 += 1 }
+                if (sent.value(forHTTPHeaderField: "Cookie") ?? "").contains("ak_bmsc=token") {
+                    return HTTPResult(data: Data(answer.utf8), status: 200, url: sent.url!, type: "application/json")
+                }
+                return HTTPResult(data: Data(page.utf8), status: 200, url: sent.url!, type: "text/html",
+                                  headers: ["Set-Cookie": "bm_sz=challenge; Path=/"])
+            }
+            if path == "/_sec/verify" {
+                verifies.withLock { $0 += 1 }
+                verifyBody.withLock { $0 = sent.httpBody.map { String(decoding: $0, as: UTF8.self) } ?? "" }
+                verifyCookie.withLock { $0 = sent.value(forHTTPHeaderField: "Cookie") ?? "" }
+                return HTTPResult(data: Data(), status: 200, url: sent.url!, type: "text/html",
+                                  headers: ["Set-Cookie": "ak_bmsc=token; Path=/"])
+            }
+            return HTTPResult(data: Data(), status: 404, url: sent.url!, type: "")
+        }
+        let engine = try #require(EngineRegistry.byName["magnific"])
+        let first = try await engine.search(request), second = try await engine.search(request)
+        #expect(first.results.first?.title == "Cat" && first.results.first?.imgSrc == "https://a.org/cat.jpg")
+        #expect(second.results.first?.title == "Cat")
+        let body = JSON(data: Data(verifyBody.withLock { $0 }.utf8))
+        #expect(body?["bm-verify"] == "verify-token" && body?["pow"] == 42)
+        #expect(verifyCookie.withLock { $0 }.contains("bm_sz=challenge"))
+        #expect(searches.withLock { $0 } == 3)
+        #expect(verifies.withLock { $0 } == 1)
+        await EngineCache.shared.remove("magnific ak_bmsc")
+    }
+
+    @Test func unknownBotChecksAreNotSolved() async {
         let page = Self.request(answer: "<html>checking your browser</html>", type: "text/html")
         await #expect(throws: EngineError.self) { try await EngineRegistry.byName["magnific"]!.search(page) }
     }

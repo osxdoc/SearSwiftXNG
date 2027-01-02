@@ -145,7 +145,7 @@ Of the engines that SearXNG has switched off, these are missing. Not every one o
 
 - Host names from the internet and background requests of other websites are refused, so that no website can use the server.
 - `json`, `csv` and `rss` are enabled. SearXNG only enables `html`.
-- Anubis proof-of-work challenges, as on Startpage, are calculated and answered. Other bot checks are not solved: the engine reports an error and pauses.
+- Anubis challenges (fast, slow, preact and metarefresh) and Magnific's arithmetic bot check are calculated and answered. Other bot checks are not solved: the engine reports an error and pauses.
 - The timeout is 3 seconds longer until the first engine has answered after a launch, because iOS delays the first connections of a new installation.
 - Each engine has only its own timeout, a slow one does not extend those of the others.
 - `auto` uses the language of the browser and does not detect the language of the query.
@@ -168,10 +168,10 @@ Search engines block clients that ask too often. The app therefore asks as littl
 - Tokens that engines need again later, for example Startpage's code or DuckDuckGo's continuation token, survive a restart in the system cache. Only hashed keys are written, never search terms; suggestions stay in memory only.
 - If a server closes the connection or is briefly unreachable, a request is tried once more before the engine counts as failed.
 - Each search engine company gets 20 requests at once, then one every 2 seconds. Further ones are answered with "too many searches".
-- Anubis proof-of-work challenges are solved up to difficulty 4, and the short-lived cookie is reused for four minutes.
+- Anubis proof-of-work challenges are solved up to difficulty 4 (metarefresh up to 2), and the short-lived cookie is reused for four minutes. Magnific's arithmetic check is solved and its cookie is reused for two hours.
 - An engine that refuses is left alone for 3 minutes, after an unsolved Anubis or DuckDuckGo bot check for 10 minutes, twice as long each time it happens again, up to an hour. Most other CAPTCHAs pause it for an hour at once. `Retry-After` is respected.
 
-This makes blocks rare but can not rule them out. Apart from Anubis's calculation, the app does not try to get around them.
+This makes blocks rare but can not rule them out. Apart from these calculations, the app does not try to get around them.
 
 Engines read web pages that can change at any time. `/stats` shows which engines fail.
 
