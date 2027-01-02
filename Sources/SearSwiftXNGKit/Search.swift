@@ -38,6 +38,17 @@ actor EngineStatus {
         return left >= 1 ? nil : "too many searches"
     }
 
+    private var suggestionPauses: [String: Date] = [:]
+
+    func allowsSuggestions(_ host: String, now: Date = .now) -> Bool {
+        (suspended[host]?.until ?? .distantPast) <= now && (suggestionPauses[host] ?? .distantPast) <= now
+    }
+
+    func suggestionsFailed(_ host: String, _ error: EngineError, now: Date = .now) {
+        guard let seconds = error.suspension else { return }
+        suggestionPauses[host] = max(suggestionPauses[host] ?? now, now + seconds)
+    }
+
     func sent(_ engine: Engine) { stats[engine.name, default: Stats()].sent += 1 }
 
     func succeeded(_ engine: Engine, time: Double, results: Int, now: Date = .now) {
@@ -125,8 +136,13 @@ enum Search {
     }
 
     static func ask(_ engine: Engine, _ request: EngineRequest, timeout: Double) async -> Outcome {
+        await ResultCache.shared.answer(engine, request, timeout: timeout) {
+            await fetch(engine, request, timeout: timeout)
+        }
+    }
+
+    private static func fetch(_ engine: Engine, _ request: EngineRequest, timeout: Double) async -> Outcome {
         let start = ContinuousClock.now
-        if let output = await ResultCache.shared.get(engine, request) { return .success(output, (ContinuousClock.now - start) / .seconds(1), cached: true) }
         if let reason = await EngineStatus.shared.refusal(engine) { return .suspended(reason) }
         await EngineStatus.shared.sent(engine)
         do {

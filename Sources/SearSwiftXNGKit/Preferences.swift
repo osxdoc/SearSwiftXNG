@@ -153,8 +153,16 @@ enum Autocomplete {
         if let known = await EngineCache.shared.get(key) { return known.split(separator: "\n").map(String.init) }
         // Wikimedia asks API clients to name themselves
         let headers = backend.name == "wikipedia" ? ["User-Agent": HTTPClient.honest] : [:]
-        let answer = try? await withTimeout(3) { try await HTTPClient().get(backend.url(query.percentEncoded, locale), headers: headers).text }
-        let words = answer.map(backend.parse)?.map(\.collapsed).filter { !$0.isEmpty } ?? []
+        let host = EngineRegistry.byName[backend.name]?.host ?? backend.name
+        guard await EngineStatus.shared.allowsSuggestions(host) else { return [] }
+        let answer: String
+        do {
+            answer = try await withTimeout(3) { try await HTTPClient().get(backend.url(query.percentEncoded, locale), headers: headers).text }
+        } catch {
+            if !Task.isCancelled { await EngineStatus.shared.suggestionsFailed(host, EngineError(error)) }
+            return []
+        }
+        let words = backend.parse(answer).map(\.collapsed).filter { !$0.isEmpty }
         if !words.isEmpty { await EngineCache.shared.set(key, words.joined(separator: "\n"), seconds: 600) }
         return words
     }

@@ -1,4 +1,6 @@
+import CryptoKit
 import Foundation
+import Synchronization
 import Testing
 @testable import SearSwiftXNGKit
 
@@ -22,6 +24,33 @@ struct ProtectionTests {
         }
         for page in [1, 1, 2, 1] { _ = await Search.ask(e, EngineRequest(query: "q", pageno: page), timeout: 3) }
         #expect(await counter.count == 2)
+    }
+
+    @Test func concurrentSearchesShareOneRequest() async {
+        let counter = Counter()
+        let e = engine("parallel searches") { _ in
+            await counter.add()
+            try await Task.sleep(for: .milliseconds(50))
+            return EngineOutput()
+        }
+        await withTaskGroup(of: Search.Outcome.self) { group in
+            for _ in 0..<25 { group.addTask { await Search.ask(e, EngineRequest(query: "q"), timeout: 3) } }
+            for await outcome in group {
+                guard case .success = outcome else { Issue.record("Missing shared answer"); continue }
+            }
+        }
+        #expect(await counter.count == 1)
+    }
+
+    @Test func suggestionPausesRespectSearchBlocks() async {
+        let status = EngineStatus(), now = Date.now, e = engine("a")
+        await status.failed(e, .anubis, now: now)
+        #expect(await !status.allowsSuggestions("a", now: now + 599))
+        #expect(await status.allowsSuggestions("a", now: now + 600))
+        await status.suggestionsFailed("b", .tooManyRequests(retryAfter: 900), now: now)
+        #expect(await !status.allowsSuggestions("b", now: now + 899))
+        #expect(await status.allowsSuggestions("b", now: now + 900))
+        #expect(await status.refusal(engine("b"), now: now) == nil)
     }
 
     @Test func forgetsAnswers() async {
@@ -78,10 +107,56 @@ struct ProtectionTests {
         var now = Date.now
         for pause in [600.0, 1200, 2400, 3600, 3600] {
             await status.failed(e, error, now: now)
-            #expect(await status.refusal(e, now: now + pause - 1) == "CAPTCHA")
+            #expect(await status.refusal(e, now: now + pause - 1) == "Anubis")
             now += pause + 1
             #expect(await status.refusal(e, now: now) == nil)
         }
+    }
+
+    @Test func solvesAnubisAndReusesItsCookie() async throws {
+        let port = freePort()
+        let url = "http://127.0.0.1:\(port)/"
+        let seen = Mutex<[HTTPRequest]>([])
+        let challenge = #"<script id="anubis_challenge" type="application/json">{"rules":{"algorithm":"fast","difficulty":2},"challenge":{"id":"challenge-1","randomData":"abc","method":"fast","difficulty":2}}</script><script id="anubis_base_prefix" type="application/json">""</script>"#
+        let server = try HTTPServer(port: port, network: false) { request in
+            seen.withLock { $0.append(request) }
+            if request.path == "/.within.website/x/cmd/anubis/api/pass-challenge" {
+                let query = Dictionary(request.query) { first, _ in first }
+                let nonce = query["nonce"] ?? "", digest = hex(SHA256.hash(data: Data(("abc" + nonce).utf8)))
+                guard query["id"] == "challenge-1", query["response"] == digest, digest.hasPrefix("00"),
+                      query["redir"] == url, query["elapsedTime"] != nil,
+                      request.cookies["anubis-cookie-verification"] == "verify", request.cookies["anubis-pow"] == "pow"
+                else { return HTTPResponse(403, "") }
+                var response = HTTPResponse(302, "")
+                response.headers.append(("Location", url))
+                response.headers.append(("Set-Cookie", "test-anubis-auth=token; Path=/; HttpOnly"))
+                return response
+            }
+            guard request.cookies["test-anubis-auth"] == "token" else {
+                var response = HTTPResponse(type: "text/html", challenge)
+                response.headers.append(("Set-Cookie", "anubis-cookie-verification=verify; Path=/"))
+                response.headers.append(("Set-Cookie", "anubis-pow=pow; Path=/"))
+                return response
+            }
+            return HTTPResponse(type: "text/html", "ok")
+        }
+        try await server.start()
+        defer { server.stop() }
+        await AnubisCookies.shared.remove(for: URL(string: url)!)
+
+        let client = HTTPClient()
+        #expect(try await client.get(url).text == "ok")
+        #expect(try await client.get(url).text == "ok")
+        let requests = seen.withLock { $0 }
+        #expect(requests.filter { $0.path == "/.within.website/x/cmd/anubis/api/pass-challenge" }.count == 1)
+        #expect(requests.filter { $0.path == "/" && $0.cookies["test-anubis-auth"] == "token" }.count == 2)
+        await AnubisCookies.shared.remove(for: URL(string: url)!)
+    }
+
+    @Test func anubisProofRespectsTheDifficulty() throws {
+        let (nonce, digest) = try #require(Anubis.proof(randomData: "abc", difficulty: 2))
+        #expect(digest == hex(SHA256.hash(data: Data(("abc" + String(nonce)).utf8))) && digest.hasPrefix("00"))
+        #expect(Anubis.proof(randomData: "abc", difficulty: 5) == nil)
     }
 
     @Test func respectsRetryAfter() {

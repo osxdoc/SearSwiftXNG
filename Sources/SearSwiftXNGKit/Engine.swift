@@ -2,11 +2,12 @@ import Foundation
 import Synchronization
 
 enum EngineError: Error {
-    case captcha(suspend: Double = 3600), tooManyRequests(retryAfter: Double? = nil), accessDenied, timeout, connection, http(Int), api, parsing
+    case anubis, captcha(suspend: Double = 3600), tooManyRequests(retryAfter: Double? = nil), accessDenied, timeout, connection, http(Int), api, parsing
 
     /// The texts SearXNG shows for its exception classes.
     var message: String {
         switch self {
+        case .anubis: "Anubis"
         case .captcha: "CAPTCHA"
         case .tooManyRequests: "too many requests"
         case .accessDenied: "access denied"
@@ -21,6 +22,7 @@ enum EngineError: Error {
     /// How long to leave the engine alone, in seconds. Nil: do not suspend.
     var suspension: Double? {
         switch self {
+        case .anubis: 600
         case .captcha(let seconds): seconds
         case .tooManyRequests(let seconds): min(max(seconds ?? 0, 180), 86400)
         case .accessDenied: 180
@@ -121,8 +123,28 @@ struct HTTPResult: Sendable {
     let status: Int
     let url: URL
     let type: String
+    /// Response headers with lowercased names.
+    let headers: [String: String]
+
+    init(data: Data, status: Int, url: URL, type: String, headers: [String: String] = [:]) {
+        self.data = data
+        self.status = status
+        self.url = url
+        self.type = type
+        self.headers = Dictionary(headers.map { ($0.key.lowercased(), $0.value) }) { first, _ in first }
+    }
 
     var text: String { String(decoding: data, as: UTF8.self) }
+
+    /// Cookies from the Set-Cookie header. URLSession combines several of them into one line.
+    var cookies: [(name: String, value: String)] {
+        guard let header = headers["set-cookie"] else { return [] }
+        var found: [String: String] = [:]
+        for cookie in HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": header], for: url) {
+            found[cookie.name] = cookie.value
+        }
+        return found.map { (name: $0.key, value: $0.value) }
+    }
 
     func json() throws(EngineError) -> JSON {
         guard let json = JSON(data: data) else { throw .parsing }
@@ -139,9 +161,13 @@ struct HTTPResult: Sendable {
 private final class SizeLimit: NSObject, URLSessionTaskDelegate, Sendable {
     let exceeded = Mutex(false)
     private let limit: Int64
+    private let followRedirects: Bool
     private let observation = Mutex<NSKeyValueObservation?>(nil)
 
-    init(_ limit: Int) { self.limit = Int64(limit) }
+    init(_ limit: Int, followRedirects: Bool = true) {
+        self.limit = Int64(limit)
+        self.followRedirects = followRedirects
+    }
 
     func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
         let token = task.observe(\.countOfBytesReceived) { [weak self] task, _ in
@@ -150,6 +176,11 @@ private final class SizeLimit: NSObject, URLSessionTaskDelegate, Sendable {
             task.cancel()
         }
         observation.withLock { $0 = token }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(followRedirects ? request : nil)
     }
 }
 
@@ -175,10 +206,47 @@ struct HTTPClient: Sendable {
     func get(_ url: String, headers: [String: String] = [:], cookies: KeyValuePairs<String, String> = [:], form: String? = nil, json: JSON? = nil,
              allow: Set<Int> = [], limit: Int = 16 << 20) async throws -> HTTPResult {
         guard let target = URL(string: url), ["http", "https"].contains(target.scheme) else { throw EngineError.parsing }
+        var solvedAnubis = false
+        while true {
+            var allCookies: [(name: String, value: String)] = cookies.map { (name: $0, value: $1) }
+            if let auth = await AnubisCookies.shared.cookie(for: target) {
+                allCookies.removeAll { $0.name == auth.name }
+                allCookies.append(auth)
+            }
+            let result = try await send(url, headers: headers, cookies: allCookies, form: form, json: json, limit: limit)
+            if Anubis.isChallenge(result) {
+                guard !solvedAnubis else { throw EngineError.anubis }
+                let solved = try await Anubis.solve(result, http: self, cookies: allCookies)
+                await AnubisCookies.shared.set(solved, for: target)
+                await AnubisCookies.shared.set(solved, for: result.url)
+                solvedAnubis = true
+                continue
+            }
+            if result.status >= 400, !allow.contains(result.status) {
+                // Cloudflare and reCAPTCHA challenges come with an error status
+                if [403, 429, 503].contains(result.status), result.text.contains("cf-challenge") || result.text.contains("/cdn-cgi/challenge-platform/") || result.text.contains("https://www.google.com/recaptcha/") {
+                    throw EngineError.captcha()
+                }
+                switch result.status {
+                case 402, 403: throw EngineError.accessDenied
+                case 429:
+                    let wait = result.headers["retry-after"]
+                    throw EngineError.tooManyRequests(retryAfter: wait.flatMap(Double.init) ?? parseDate(wait)?.timeIntervalSinceNow)
+                default: throw EngineError.http(result.status)
+                }
+            }
+            return result
+        }
+    }
+
+    /// A single request without retries or error checks.
+    func send(_ url: String, headers: [String: String] = [:], cookies: [(name: String, value: String)] = [], form: String? = nil, json: JSON? = nil,
+              limit: Int = 16 << 20, followRedirects: Bool = true) async throws -> HTTPResult {
+        guard let target = URL(string: url), ["http", "https"].contains(target.scheme) else { throw EngineError.parsing }
         var request = URLRequest(url: target)
         request.setValue(Self.browser, forHTTPHeaderField: "User-Agent")
         request.setValue(acceptLanguage, forHTTPHeaderField: "Accept-Language")
-        if !cookies.isEmpty { request.setValue(cookies.map { "\($0)=\($1)" }.joined(separator: "; "), forHTTPHeaderField: "Cookie") }
+        if !cookies.isEmpty { request.setValue(cookies.map { "\($0.name)=\($0.value)" }.joined(separator: "; "), forHTTPHeaderField: "Cookie") }
         if let form {
             request.httpMethod = "POST"
             request.httpBody = Data(form.utf8)
@@ -190,7 +258,7 @@ struct HTTPClient: Sendable {
         }
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
 
-        let guardian = SizeLimit(limit)
+        let guardian = SizeLimit(limit, followRedirects: followRedirects)
         let (data, response): (Data, URLResponse)
         if let stub { return stub(request) }
         do {
@@ -198,25 +266,19 @@ struct HTTPClient: Sendable {
         } catch where guardian.exceeded.withLock({ $0 }) { throw EngineError.api }
         guard let response = response as? HTTPURLResponse else { throw EngineError.connection }
         guard data.count <= limit else { throw EngineError.api }
-        let result = HTTPResult(data: data, status: response.statusCode, url: response.url ?? target,
-                                type: response.value(forHTTPHeaderField: "Content-Type") ?? "")
-        // Anubis, a bot check used by many open source projects, comes with status 200.
-        // It comes and goes, so the first pause is short.
-        if result.type.hasPrefix("text/html"), result.text.contains("id=\"anubis_challenge\"") { throw EngineError.captcha(suspend: 600) }
-        if result.status >= 400, !allow.contains(result.status) {
-            // Cloudflare and reCAPTCHA challenges come with an error status
-            if [403, 429, 503].contains(result.status), result.text.contains("cf-challenge") || result.text.contains("/cdn-cgi/challenge-platform/") || result.text.contains("https://www.google.com/recaptcha/") {
-                throw EngineError.captcha()
-            }
-            switch result.status {
-            case 402, 403: throw EngineError.accessDenied
-            case 429:
-                let wait = response.value(forHTTPHeaderField: "Retry-After")
-                throw EngineError.tooManyRequests(retryAfter: wait.flatMap(Double.init) ?? parseDate(wait)?.timeIntervalSinceNow)
-            default: throw EngineError.http(result.status)
+        var responseHeaders: [String: String] = [:]
+        for (key, value) in response.allHeaderFields {
+            guard let key = key as? String else { continue }
+            let text = (value as? String) ?? String(describing: value)
+            let lower = key.lowercased()
+            if let previous = responseHeaders[lower] {
+                responseHeaders[lower] = previous + ", " + text
+            } else {
+                responseHeaders[lower] = text
             }
         }
-        return result
+        return HTTPResult(data: data, status: response.statusCode, url: response.url ?? target,
+                          type: response.value(forHTTPHeaderField: "Content-Type") ?? "", headers: responseHeaders)
     }
 }
 

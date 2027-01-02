@@ -16,6 +16,25 @@ actor ResultCache {
 
     private var entries: [Key: (output: EngineOutput, expires: Date)] = [:]
 
+    private struct PendingKey: Hashable {
+        let key: Key
+        let timeout: Double
+    }
+
+    private var pending: [PendingKey: Task<Search.Outcome, Never>] = [:]
+
+    // Look up and register work in one actor turn, before consuming a host's request budget.
+    func answer(_ engine: Engine, _ request: EngineRequest, timeout: Double,
+                fetch: @escaping @Sendable () async -> Search.Outcome) async -> Search.Outcome {
+        if let output = get(engine, request) { return .success(output, 0, cached: true) }
+        let key = PendingKey(key: Key(engine, request), timeout: timeout)
+        if let task = pending[key] { return await task.value }
+        let task = Task { await fetch() }
+        pending[key] = task
+        defer { pending[key] = nil }
+        return await task.value
+    }
+
     func get(_ engine: Engine, _ request: EngineRequest, now: Date = .now) -> EngineOutput? {
         entries[Key(engine, request)].flatMap { $0.expires > now ? $0.output : nil }
     }

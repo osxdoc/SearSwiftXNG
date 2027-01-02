@@ -27,7 +27,7 @@ enum DuckDuckGo {
         var form = formEncode(["q": query, "b": request.pageno == 1 ? "" : nil])
         if request.pageno > 1 {
             // DuckDuckGo hands out a token with page 1 that all further pages need
-            guard let vqd = await EngineCache.shared.get("vqd " + query) else { throw EngineError.captcha(suspend: 0) }
+            guard let vqd = await EngineCache.shared.get("vqd " + query) else { throw EngineError.parsing }
             let offset = 10 + (request.pageno - 2) * 15
             form += "&" + formEncode(["vqd": vqd, "nextParams": "", "api": "d.js", "o": "json", "v": "l", "dc": String(offset + 1), "s": String(offset)])
         }
@@ -133,14 +133,13 @@ enum Startpage {
         } catch let error as EngineError {
             // the code may have expired. Without this the same one would fail again after every pause.
             switch error {
-            case .accessDenied, .captcha, .parsing: await EngineCache.shared.remove("startpage sc")
+            case .accessDenied, .captcha, .anubis, .parsing: await EngineCache.shared.remove("startpage sc")
             default: break
             }
             throw error
         }
     }
 
-    /// SearXNG solves Anubis proof-of-work challenges here. We treat every bot check as a CAPTCHA (see HTTPClient) and back off.
     private static func rejectChallenge(_ response: HTTPResult) throws(EngineError) {
         if response.url.path.hasPrefix("/sp/captcha") { throw .captcha() }
         if response.url.path.contains("/error-pages/") { throw .accessDenied }
